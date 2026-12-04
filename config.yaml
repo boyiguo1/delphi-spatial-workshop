@@ -1,0 +1,87 @@
+#------------------------------------------------------------
+# Values for this lesson.
+#------------------------------------------------------------
+
+# Which carpentry is this (swc, dc, lc, cp, incubator, lab)?
+# NOTE: this only controls the site styling/logo. This lesson is a
+# stand-alone DELPHI workshop, not an official Carpentries lesson.
+carpentry: 'incubator'
+
+# Overall title for pages.
+title: 'Spatial Transcriptomics Data Analysis with Bioconductor'
+
+# Date the lesson was created (YYYY-MM-DD, this is empty by default)
+created: 2026-12-03
+
+# Comma-separated list of keywords for the lesson
+keywords: 'spatial transcriptomics, Visium, Visium HD, Xenium, Bioconductor, SpatialExperiment, OSTA, R'
+
+# Life cycle stage of the lesson
+# possible values: pre-alpha, alpha, beta, stable
+life_cycle: 'pre-alpha'
+
+# License of the lesson materials (recommended CC-BY 4.0)
+license: 'CC-BY 4.0'
+
+# Link to the source repository for this lesson
+# TODO: replace with the GitHub repository once created
+source: 'https://github.com/OWNER/delphi-spatial-workshop'
+
+# Default branch of your lesson
+branch: 'main'
+
+# Who to contact if there are any issues
+# TODO: replace with the instructor contact address
+contact: 'instructor@example.edu'
+
+# Navigation ------------------------------------------------
+#
+# Episodes are grouped into four modules by their file-name prefix
+# (m1-, m2-, m3-, m4-) and by the number in each episode title.
+episodes:
+- 00-welcome-and-pairing.md
+# Module 1: Foundations
+- m1-01-spatial-omics-landscape.md
+- m1-02-experimental-design.md
+- m1-03-spatialexperiment.md
+- m1-04-datasets-and-import.md
+# Module 2: Sequencing-based platforms (Visium, Visium HD)
+- m2-01-visium-qc-global.md
+- m2-02-visium-qc-local.md
+- m2-03-normalization-features-pca.md
+- m2-04-spatial-domains.md
+- m2-05-spatially-variable-genes.md
+- m2-06-deconvolution.md
+- m2-07-visium-hd-demo.md
+# Module 3: Imaging-based platforms (Xenium)
+- m3-01-imaging-platforms-segmentation.md
+- m3-02-xenium-qc.md
+- m3-03-xenium-clustering.md
+- m3-04-xenium-annotation.md
+- m3-05-neighborhoods.md
+- m3-06-colocalization.md
+# Module 4: Spatial statistics & multi-sample analysis
+- m4-01-spatial-autocorrelation.md
+- m4-02-point-patterns.md
+- m4-03-differential-spatial-patterns.md
+- m4-04-differential-colocalization.md
+# Wrap-up
+- 99-wrap-up.md
+
+# Information for Learners
+learners:
+- setup.md
+- reference.md
+
+# Information for Instructors
+instructors:
+- instructor-notes.md
+
+# Learner Profiles
+profiles:
+- learner-profiles.md
+
+# Customisation ---------------------------------------------
+#
+# This space below is where custom yaml items (e.g. pinning
+# sandpaper and varnish versions) should live

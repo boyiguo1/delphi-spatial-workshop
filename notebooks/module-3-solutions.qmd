@@ -1,0 +1,581 @@
+---
+title: "Module 3: Imaging-based platforms (Xenium) (solutions)"
+format: html
+editor_options:
+  chunk_output_type: inline
+---
+
+Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
+Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
+## 3.1 Imaging-based Platforms and Segmentation
+
+### From molecules to cells
+
+Imaging-based platforms detect individual RNA molecules *in situ*. To get a
+cell-by-gene matrix, the instrument must decide **which cell each molecule
+belongs to**. This is cell segmentation.
+
+On **10x Genomics Xenium**, nuclei are first segmented from a DAPI stain.
+Each cell boundary is then taken from one of these sources, in order of
+priority:
+
+1. **Boundary stain**: cell-surface antibodies (e.g. E-cadherin, CD45).
+2. **Interior stain**: nuclear expansion to the edge of an 18S rRNA interior
+   stain.
+3. **Nuclear expansion**: a fixed distance (5 µm since v2.0), or until it
+   meets another cell.
+
+Other tools re-segment from images or transcripts, e.g. Cellpose (image),
+Baysor (image plus transcripts) and Proseg (transcripts).
+
+### Spatial bleeding
+
+Segmentation is never perfect. Molecules from one cell get assigned to its
+neighbor, especially at cell edges and above or below in *z*, because a
+section is a slice through 3D tissue. Consequences:
+
+- **"Impossible" co-expression**: e.g. T-cell markers in tumor cells next to
+  T cells.
+- **Biased differential expression**: a gene "up-regulated" in fibroblasts
+  near tumor may simply be tumor RNA that bled into them.
+- Even perfect 2D segmentation would not remove overlap along *z*.
+
+Post-hoc correction methods exist (e.g. cellAdmix, SPLIT, FastReseg), but the
+main lesson is to **interpret neighbor-driven signals carefully**.
+
+### Targeted panels
+
+- You measure only the panel's genes (hundreds to a few thousand). Normalize
+  with care, because a few highly expressed panel genes can dominate library
+  size.
+- Standard HVG selection matters less, because every gene was chosen to be
+  informative. OSTA runs PCA on all panel genes.
+- Annotation depends on whether the panel contains markers for each cell type
+  you care about.
+
+### Negative controls
+
+Xenium panels include **negative-control probes** (target no gene) and
+**unused codewords**. Counts on these estimate background noise per cell. A
+cell with control counts is a candidate for removal, as we will do next.
+
+### Challenge 1: Think-pair-share (3 min)
+
+In a Xenium breast tumor, you find a cluster of "macrophages" that also
+express the epithelial marker *EPCAM* at low levels. List two explanations,
+and one way to tell them apart.
+
+**Solution**
+
+1. **Segmentation bleeding**: macrophages pressed against tumor cells pick
+   up tumor transcripts.
+2. **Biology**: macrophages that have phagocytosed epithelial material, or a
+   doublet-like hybrid state.
+
+To tell them apart, check whether *EPCAM* signal in these cells rises with
+**proximity to tumor cells** (neighborhood analysis, episode 3.5). Look at
+the **molecule positions** inside the cell polygons (edge vs. center). Or
+compare with a scRNA-seq reference, where dissociated cells cannot bleed.
+
+
+## 3.2 Cell-level Quality Control
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+library(scuttle)
+
+ws_data <- Sys.getenv("WS_DATA")
+xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
+dim(xen)
+```
+
+### QC metrics
+
+Xenium already provides `total_counts`, `cell_area` and control-probe counts.
+`quickRnaQc.se()` adds the standard `sum` and `detected`.
+
+```{r}
+xen <- quickRnaQc.se(xen, subsets = list())
+summary(xen$total_counts)
+summary(xen$cell_area)
+```
+
+Bigger cells contain more molecules, so raw counts mix cell size with
+quality:
+
+```{r}
+df <- data.frame(colData(xen))
+ggplot(df, aes(cell_area, total_counts)) +
+    geom_point(shape = 16, size = 0, alpha = 0.1) +
+    geom_smooth(method = "lm", col = "blue") +
+    scale_x_log10() + scale_y_log10() +
+    theme_minimal() + theme(aspect.ratio = 1)
+```
+
+### Flag low-quality cells
+
+We flag cells whose **counts per µm²** are more than 3 MADs below the median,
+on the log scale. We also flag any cell with negative-control probe or
+codeword counts.
+
+```{r}
+nc <- xen$total_counts / xen$cell_area
+ol <- isOutlier(nc, log = TRUE, type = "lower", nmads = 3)
+(th <- attr(ol, "threshold")[1])
+
+hist(log(nc), n = 50, col = "lavender", main = NULL,
+    xlab = "log(total_counts / cell_area)")
+abline(v = log(th), col = "blue")
+
+ex <- ol | xen$control_probe_counts > 0 | xen$control_codeword_counts > 0
+mean(ex)   # fraction of cells flagged
+```
+
+### Challenge 1: Where are the bad cells? (6 min)
+
+1. Store `ex` in `xen$ex` and plot it with `plotCoords()` (use
+   `point_size = 0`, `y_reverse = FALSE`).
+2. Are flagged cells scattered, or concentrated in specific regions?
+3. Which of the three criteria flags the most cells?
+
+**Solution**
+
+```{r}
+xen$ex <- ex
+plotCoords(xen, annotate = "ex", point_size = 0, y_reverse = FALSE) &
+    scale_color_manual(values = c("lavender", "blue"))
+
+c(low_density = sum(ol),
+  control_probe = sum(xen$control_probe_counts > 0),
+  control_codeword = sum(xen$control_codeword_counts > 0))
+```
+
+Look for flagged cells at **tissue edges** and in sparse regions. There,
+segmentation produces large, molecule-poor cells. If whole tissue regions
+light up, the threshold may be too strict for that tissue. Compare the three
+counts. The control criteria flag a cell for a *single* background molecule,
+which is strict. On large panels, or noisier tissue, some analysts allow 1–2
+control counts per cell. Decide this before looking at downstream results.
+
+### Challenge 2: Filter (4 min)
+
+Remove the flagged cells and report how many remain. Compare with the
+checkpoint `m3_xenium_qc.rds`, which we load in the next episode.
+
+**Solution**
+
+```{r}
+xen_qc <- xen[, !xen$ex]
+ncol(xen_qc)
+ncol(readRDS(file.path(ws_data, "m3_xenium_qc.rds")))
+```
+
+The two numbers should match. The checkpoint was built with exactly this
+code.
+
+### CosMx and morphology-aware QC
+
+For CosMx, the `SpaceTrooper` package adds field-of-view (FOV) border effects,
+cell shape metrics and a combined QC score. See OSTA Chapter 20.
+
+
+## 3.3 Normalization and Clustering of Cells
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+
+set.seed(20000229)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m3_xenium_qc.rds"))
+dim(spe)
+```
+
+### Normalization and PCA
+
+With a targeted panel, we use **all** panel genes for PCA. There is no HVG
+step.
+
+```{r}
+spe <- normalizeRnaCounts.se(spe)
+spe <- runPca.se(spe, features = rownames(spe), number = 20)
+reducedDimNames(spe) <- "PCA_tx"
+```
+
+### Leiden clustering on expression
+
+```{r}
+spe <- clusterGraph.se(spe,
+    method = "leiden", resolution = 0.7,
+    output.name = "Leiden", reddim.type = "PCA_tx",
+    more.build.args = list(weight.scheme = "jaccard"))
+table(spe$Leiden)
+```
+
+### Banksy: expression + neighborhood
+
+[`Banksy`][banksy] augments each cell's expression with the **average
+expression of its spatial neighbors** (and a gradient term). The parameter
+`lambda` sets the mix:
+
+- small `lambda` (≈ 0.2): clusters ≈ **cell types**, refined by context.
+- large `lambda` (≈ 0.8): clusters ≈ **spatial domains** (tissue regions).
+
+`computeBanksy()` on the full dataset takes several minutes, so we **load the
+result** from the checkpoint. This is the code that produced it:
+
+```{r}
+#| eval: false
+# NOT RUN in the workshop (takes several minutes; results are in the checkpoint)
+library(Banksy)
+spe <- computeBanksy(spe, assay_name = "logcounts")
+spe <- runBanksyPCA(spe, npcs = 20, lambda = 0.2)
+# ... then clusterGraph.se() on the Banksy PCs, as above, with output.name = "Banksy"
+```
+
+```{r}
+spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
+reducedDimNames(spe)          # PCA_tx (expression) and PCA_sp (Banksy)
+table(spe$Leiden, spe$Banksy)
+```
+
+### Compare in space
+
+```{r}
+lapply(c("Label", "Leiden", "Banksy"), \(.)
+    plotCoords(spe, annotate = ., point_size = 0.1) + ggtitle(.)) |>
+    wrap_plots(nrow = 1) &
+    theme(legend.key.size = unit(0, "lines")) &
+    scale_color_manual(values = unname(pals::trubetskoy()))
+```
+
+`Label` is the published cell-type annotation for this dataset (from 10x
+Genomics). We use it as a reference.
+
+### Challenge 1: Zoom in (10 min)
+
+Whole-slide plots of 100,000+ cells hide detail. Zoom into a 1 × 1 mm window
+and compare `Leiden` and `Banksy` there:
+
+1. Use `spatialCoords(spe)` to keep cells with x between 2000 and 3000 and
+   y between 2000 and 3000 (µm).
+2. Plot `Leiden` and `Banksy` for those cells with `point_size = 0.5`.
+3. Where do the two disagree? Are the Banksy clusters smoother?
+
+**Solution**
+
+```{r}
+xy <- spatialCoords(spe)
+in_box <- xy[, 1] > 2000 & xy[, 1] < 3000 & xy[, 2] > 2000 & xy[, 2] < 3000
+roi <- spe[, in_box]
+ncol(roi)
+
+(plotCoords(roi, annotate = "Leiden", point_size = 0.5) + ggtitle("Leiden") |
+ plotCoords(roi, annotate = "Banksy", point_size = 0.5) + ggtitle("Banksy")) &
+    scale_color_manual(values = unname(pals::trubetskoy()))
+```
+
+With `lambda = 0.2`, Banksy clusters still look like cell types, but they
+are somewhat less noisy at tissue interfaces. Isolated cells whose
+expression is ambiguous get pulled toward their neighbors' label. Raise
+`lambda` and the clusters become tissue regions instead.
+
+[banksy]: https://bioconductor.org/packages/Banksy
+
+
+## 3.4 Annotating Cell Types
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+library(scrapper)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
+spe$k <- colLabels(spe)   # Banksy clusters
+```
+
+### Marker genes
+
+```{r}
+mgs <- scoreMarkers.se(spe, groups = spe$k)
+top <- lapply(mgs, \(df) rownames(df)[df$cohens.d.min.rank <= 3])
+top <- unique(unlist(top))
+
+pbs <- aggregateAcrossCells.se(spe[top, ], factors = spe$k, assay.type = "logcounts")
+means <- t(t(assay(pbs, "sums")) / pbs$counts)
+pheatmap(t(means), scale = "column", fontsize_col = 6)
+```
+
+### Compare with the reference labels
+
+```{r}
+tab <- table(cluster = spe$k, label = spe$Label)
+round(100 * prop.table(tab, 1))      # % of each cluster in each label
+```
+
+### Challenge 1: Name the clusters (7 min)
+
+1. For each cluster, find the reference `Label` it overlaps most, and store
+   the result as `spe$k_named`.
+2. Check that the top markers make sense for two clusters you know (e.g.
+   *EPCAM*/*KRT7* for epithelial or tumor cells, *PTPRC* for immune cells,
+   *PECAM1* for endothelial cells).
+3. Is any cluster split evenly across several labels? What might it be?
+
+**Solution**
+
+```{r}
+best <- apply(tab, 1, \(x) colnames(tab)[which.max(x)])
+best
+spe$k_named <- factor(best[as.character(spe$k)])
+plotCoords(spe, annotate = "k_named", point_size = 0.1) &
+    scale_color_manual(values = unname(pals::trubetskoy())) &
+    theme(legend.key.size = unit(0, "lines"))
+
+# top 5 markers of each cluster
+lapply(mgs, \(df) head(rownames(df), 5))
+```
+
+Most clusters map clearly onto one reference label, and their markers fit
+(e.g. epithelial keratins in DCIS and invasive tumor clusters, *PTPRC* in
+immune clusters). A cluster spread over several labels is often one of:
+cells at **interfaces** with bleeding from neighbors (episode 3.1),
+**low-quality** cells with few counts, or a real **intermediate state**
+(e.g. "stromal & T cell" hybrids). Check its QC metrics and its location
+before giving it a biological name.
+
+### Supervised annotation
+
+You can also transfer labels from a scRNA-seq reference, for example with
+`SingleR` and a pseudo-bulked Chromium reference restricted to the panel
+genes. OSTA Chapter 25 (Xenium workflow) shows this for this dataset.
+
+
+## 3.5 Neighborhood Analysis
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggplot2)
+library(patchwork)
+library(RANN)
+library(imcRtools)
+
+set.seed(1)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
+spe$k <- colLabels(spe)
+
+theme_xy <- list(coord_equal(expand = FALSE), theme_void(),
+    theme(panel.background = element_rect(fill = "black")))
+```
+
+### Defining neighbors
+
+There are two common definitions:
+
+- ***k*NN**: every cell gets exactly *k* neighbors, however far away they are.
+- **Fixed radius**: all cells within *r* µm. Cells in sparse regions may have
+  0 neighbors.
+
+```{r}
+k <- 10    # number of neighbors
+r <- 50    # radius in um
+i <- spe$k == 1    # source cells
+j <- spe$k == 4    # target cells
+xy <- spatialCoords(spe)
+
+ns_k <- nn2(xy[j, ], xy[i, ], k = k)
+all(rowSums(ns_k$nn.idx > 0) == k)          # always k neighbors
+
+ns_r <- nn2(xy[j, ], xy[i, ], k = k, searchtype = "radius", r = r)
+range(rowSums(ns_r$nn.idx > 0))             # 0 to k neighbors
+```
+
+### `nn2()` radius search caps at *k*
+
+With `searchtype = "radius"`, `nn2()` still returns at most `k` neighbors. If
+cells have more than `k` neighbors within `r`, the extra ones are silently
+dropped. Choose `k` large enough (OSTA shows how to test this).
+
+### Spatial contexts
+
+`imcRtools` builds a *k*NN graph and counts the clusters among each cell's
+neighbors. Clustering these **composition vectors** groups cells that sit in
+similar surroundings. These groups are *spatial contexts* (also called
+cellular neighborhoods).
+
+```{r}
+sqe <- buildSpatialGraph(spe,
+    coords = spatialCoordsNames(spe),
+    img_id = "sample_id", type = "knn", k = 10)
+
+sqe <- aggregateNeighbors(sqe,
+    colPairName = "knn_interaction_graph",
+    aggregate_by = "metadata", count_by = "k")
+
+unlist(sqe$aggregatedNeighbors[1, ])   # composition around cell 1
+
+ctx <- kmeans(sqe$aggregatedNeighbors, centers = 5)
+sqe$ctx <- factor(ctx$cluster)
+table(sqe$ctx)
+```
+
+```{r}
+df <- data.frame(spatialCoords(sqe), colData(sqe))
+round(100 * prop.table(table(df$k, df$ctx), 2))    # cluster composition per context
+
+ggplot(df, aes(x_centroid, y_centroid, col = k)) +
+    scale_color_manual(values = unname(pals::trubetskoy(nlevels(df$k)))) +
+ggplot(df, aes(x_centroid, y_centroid, col = ctx)) +
+    scale_color_manual(values = c("blue", "cyan", "gold", "magenta", "maroon")) +
+plot_layout(nrow = 1) &
+    geom_point(shape = 16, size = 0) & theme_xy &
+    guides(col = guide_legend(override.aes = list(size = 2)))
+```
+
+### Challenge 1: Interpret the contexts (10 min)
+
+1. Using the composition table, describe each of the 5 contexts in words
+   (e.g. "tumor core", "immune-rich stroma"). Use `spe$Label` to translate
+   cluster numbers into cell types:
+   `table(sqe$ctx, sqe$Label)`.
+2. Re-run with `k = 30` neighbors in `buildSpatialGraph()`. Do the contexts
+   become larger and smoother, or smaller and noisier?
+
+**Solution**
+
+```{r}
+round(100 * prop.table(table(sqe$ctx, sqe$Label), 1))
+
+sqe30 <- buildSpatialGraph(spe, coords = spatialCoordsNames(spe),
+    img_id = "sample_id", type = "knn", k = 30)
+sqe30 <- aggregateNeighbors(sqe30, colPairName = "knn_interaction_graph",
+    aggregate_by = "metadata", count_by = "k")
+sqe30$ctx <- factor(kmeans(sqe30$aggregatedNeighbors, centers = 5)$cluster)
+
+df30 <- data.frame(spatialCoords(sqe30), ctx = sqe30$ctx)
+ggplot(df30, aes(x_centroid, y_centroid, col = ctx)) +
+    geom_point(shape = 16, size = 0) + theme_xy
+```
+
+Typical contexts are tumor-dominated (DCIS or invasive), stroma-dominated,
+immune-rich, and mixed tumor–stroma interfaces. With `k = 30`, each cell's
+composition is averaged over a larger area, so contexts become **larger and
+smoother**. *k* sets the spatial scale of "neighborhood". Choose it to match
+the structures you care about.
+
+
+## 3.6 Cell-type Colocalization
+
+### Setup
+
+We work on a 2 × 2 mm region so this runs in about a minute.
+
+```{r}
+library(SpatialExperiment)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+library(hoodscanR)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
+spe$k <- colLabels(spe)
+
+xy <- spatialCoords(spe)
+spe <- spe[, xy[, 1] >= 1500 & xy[, 1] <= 3500 & xy[, 2] >= 2000 & xy[, 2] <= 4000]
+ncol(spe)
+```
+
+### Neighborhood probabilities
+
+For every cell, `hoodscanR` finds its 100 nearest cells. It converts their
+distances into the **probability that the cell belongs to each cluster's
+neighborhood**.
+
+```{r}
+sqe <- readHoodData(spe, anno_col = "k")
+nbs <- findNearCells(sqe, k = 100)
+mtx <- scanHoods(nbs$distance)
+grp <- mergeByGroup(mtx, nbs$cells)
+sqe <- mergeHoodSpe(sqe, grp)
+```
+
+### Colocalization
+
+The correlation of these probabilities across cells summarizes which clusters
+co-occur. Positive values mean the clusters share neighborhoods; negative
+values mean they avoid each other.
+
+```{r}
+cor <- plotColocal(sqe, pm_cols = colnames(grp), return_matrix = TRUE)
+pal <- colorRampPalette(rev(hcl.colors(9, "Roma")))(100)
+pheatmap(cor, cellwidth = 15, cellheight = 15,
+    col = pal, breaks = seq(-1, 1, length = 100))
+```
+
+### Mixed vs. homogeneous neighborhoods
+
+```{r}
+sqe <- calcMetrics(sqe, pm_cols = colnames(grp))
+df <- data.frame(colData(sqe), spatialCoords(spe))
+
+ggplot(df, aes(x_centroid, y_centroid, col = entropy)) +
+    geom_point(shape = 16, size = 0.5) + coord_equal() + theme_void() +
+    scale_color_viridis_c()
+```
+
+**Entropy** is high when a cell's neighborhood is mixed across many clusters
+and low when it is dominated by one cluster.
+
+### Challenge 1: Interfaces (7 min)
+
+1. Which clusters have the **highest** median entropy? Use `boxplot()` or
+   `ggplot2` with `x = k, y = entropy`.
+2. Use `table(spe$k, spe$Label)` (or your `k_named` from 3.4) to name them.
+   What kind of cells live in the most mixed neighborhoods?
+3. Find the most *positively* correlated pair of different clusters in `cor`.
+
+**Solution**
+
+```{r}
+ggplot(df, aes(k, entropy, fill = k)) + geom_boxplot(outlier.shape = NA) +
+    theme_bw() + theme(legend.position = "none")
+sort(tapply(df$entropy, df$k, median), decreasing = TRUE)
+
+diag(cor) <- NA
+which(cor == max(cor, na.rm = TRUE), arr.ind = TRUE)
+```
+
+Cells with the highest entropy are typically **immune and stromal**
+populations that infiltrate between other cell types. Cells inside **tumor
+nests** have low entropy. Strongly positive off-diagonal pairs usually make
+biological sense, e.g. two tumor subclusters, or myoepithelial cells with
+DCIS. Remember episode 3.1: colocalization at short range is also exactly
+where segmentation bleeding is strongest.
+
+### Cell–cell communication
+
+Ligand–receptor methods (e.g. COMMOT, run through Python in OSTA Chapter 23)
+go one step further: they ask whether colocalized cells express matching
+ligands and receptors. With a targeted panel, check first how many
+ligand–receptor pairs are fully covered by the panel genes.

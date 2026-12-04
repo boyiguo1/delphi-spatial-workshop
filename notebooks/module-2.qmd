@@ -1,0 +1,626 @@
+---
+title: "Module 2: Sequencing-based platforms (Visium, Visium HD)"
+format: html
+editor_options:
+  chunk_output_type: inline
+---
+
+Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
+Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
+## 2.1 Spot-level Quality Control: Global Outliers
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scater)
+library(scrapper)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m1_dlpfc_raw.rds"))
+
+# keep only spots over tissue
+spe <- spe[, spe$in_tissue == 1]
+dim(spe)
+```
+
+### QC metrics
+
+We use the same three metrics as in scRNA-seq, computed per spot:
+
+- **Library size** (`sum`): total UMI counts.
+- **Detected genes** (`detected`): number of genes with count > 0.
+- **Mitochondrial proportion** (`subset.proportion.mito`): fraction of UMIs
+  from mitochondrial genes.
+
+```{r}
+is_mito <- grepl("(^MT-)|(^mt-)", rowData(spe)$gene_name)
+table(is_mito)
+
+spe <- quickRnaQc.se(spe, subsets = list(mito = is_mito))
+head(colData(spe))
+```
+
+```{r}
+par(mfrow = c(1, 4))
+hist(spe$sum, xlab = "sum", main = "UMIs per spot")
+hist(spe$detected, xlab = "detected", main = "Genes per spot")
+hist(spe$subset.proportion.mito, xlab = "proportion mito", main = "Proportion mito UMIs")
+hist(spe$cell_count, xlab = "no. cells", main = "No. cells per spot")
+par(mfrow = c(1, 1))
+```
+
+### Global thresholds
+
+A **global** threshold applies the same cut-off to every spot on the slide.
+
+```{r}
+spe$qc_lib_size  <- spe$sum < 600
+spe$qc_detected  <- spe$detected < 400
+spe$qc_mito_prop <- spe$subset.proportion.mito > 0.30
+
+qc <- grep("^qc", names(colData(spe)))
+sapply(colData(spe)[qc], table)
+```
+
+Always check **where** the flagged spots are:
+
+```{r}
+p1 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_lib_size") +
+    ggtitle("Library size (< 600 UMI)")
+p2 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_detected") +
+    ggtitle("Detected genes (< 400 genes)")
+p3 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_mito_prop") +
+    ggtitle("Mito proportion (> 0.30)")
+p1 | p2 | p3
+```
+
+### Spatial QC rule of thumb
+
+If the flagged spots form a **structure**, such as a layer, a ring or a
+region, the threshold is probably removing biology, not noise. Flagged spots
+should be scattered or should follow obvious artifacts (tissue edge, tears).
+
+### Challenge 1: A threshold that is too strict (7 min)
+
+1. Flag spots with fewer than **2,000** UMIs and store the flag as
+   `spe$qc_lib_size_2000`.
+2. Plot the flagged spots next to the manually annotated layers
+   (`ground_truth`, palette `"libd_layer_colors"`).
+3. Which layer would you lose? Why is that a problem?
+
+```{r}
+# YOUR TURN
+
+```
+
+### Challenge 2: Library size vs. cell count (3 min)
+
+Use `plotObsQC(spe, plot_type = "scatter", x_metric = "cell_count",
+y_metric = "sum", y_threshold = 600)`. Are low-library-size spots mostly spots
+with few cells?
+
+```{r}
+# YOUR TURN
+
+```
+
+
+## 2.2 Spot-level Quality Control: Local Outliers
+
+### Setup
+
+This episode continues from 2.1. If you are starting fresh, run:
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+library(SpotSweeper)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m1_dlpfc_raw.rds"))
+spe <- spe[, spe$in_tissue == 1]
+is_mito <- grepl("(^MT-)|(^mt-)", rowData(spe)$gene_name)
+spe <- quickRnaQc.se(spe, subsets = list(mito = is_mito))
+```
+
+### Compare each spot with its neighbors
+
+[`SpotSweeper`][spotsweeper] compares each spot's QC metric with those of its
+*k* nearest neighbors on the array. It flags spots that are extreme
+**relative to their local neighborhood**. This makes it robust to the
+layer-to-layer differences we saw in 2.1.
+
+```{r}
+spe <- localOutliers(spe, metric = "sum", direction = "lower", log = TRUE)
+spe <- localOutliers(spe, metric = "detected", direction = "lower", log = TRUE)
+spe <- localOutliers(spe, metric = "subset.proportion.mito",
+    direction = "higher", log = FALSE)
+
+# new columns
+grep("outliers|_z$|_log$", names(colData(spe)), value = TRUE)
+```
+
+```{r}
+plotCoords(spe, annotate = "sum_log") + ggtitle("log2(library size)") |
+plotObsQC(spe, plot_type = "spot", in_tissue = "in_tissue",
+    annotate = "sum_outliers", point_size = 0.2) + ggtitle("Local outliers (library size)")
+```
+
+### Combine and filter
+
+```{r}
+# global thresholds (from 2.1; mito threshold slightly relaxed)
+spe$qc_lib_size <- spe$sum < 600
+spe$qc_detected <- spe$detected < 400
+spe$qc_mito     <- spe$subset.proportion.mito > 0.28
+
+spe$global_outliers <- spe$qc_lib_size | spe$qc_detected | spe$qc_mito
+spe$local_outliers  <- spe$sum_outliers | spe$detected_outliers |
+    spe$subset.proportion.mito_outliers
+
+rbind(global = table(spe$global_outliers),
+      local  = table(spe$local_outliers))
+
+plotObsQC(spe, plot_type = "spot", annotate = "global_outliers") +
+    plotObsQC(spe, plot_type = "spot", annotate = "local_outliers")
+```
+
+```{r}
+spe$discard <- spe$global_outliers | spe$local_outliers
+spe <- spe[, !spe$discard]
+spe <- spe[rowSums(counts(spe)) > 0, ]   # drop genes with all-zero counts
+dim(spe)
+```
+
+### Challenge 1: Global vs. local (7 min)
+
+1. How many spots are flagged by **both** global and local criteria? Use
+   `table(spe$global_outliers, spe$local_outliers)` *before* filtering. If
+   you already filtered, reload `m1_dlpfc_raw.rds` and re-run the code
+   above up to the `rbind()` line.
+2. Look at the two maps. Which kind of problem does each approach catch best?
+
+```{r}
+# YOUR TURN
+
+```
+
+[spotsweeper]: https://bioconductor.org/packages/SpotSweeper
+
+
+## 2.3 Normalization, Feature Selection and PCA
+
+### Setup: load the post-QC checkpoint
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+
+set.seed(100)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m2_dlpfc_qc.rds"))
+dim(spe)
+```
+
+### Normalization
+
+We use **library size normalization**: divide each spot's counts by a size
+factor proportional to its total counts, then take `log2(x + 1)`. This is the
+same approach as in scRNA-seq.
+
+```{r}
+spe <- normalizeRnaCounts.se(spe)
+summary(sizeFactors(spe))
+assayNames(spe)
+```
+
+### Size factors can carry biology
+
+In spatial data, library size is partly biological: denser or more active
+regions yield more counts. Library size normalization removes some of that
+signal. *Spatially aware* normalization methods exist, such as SpaNorm. In
+practice, simple log-normalization is still a strong default for clustering.
+
+### Highly variable genes
+
+Mitochondrial genes are often highly variable for technical reasons, so we
+remove them first. Then we keep the top 10% of genes by biological variance.
+
+```{r}
+mt <- grepl("^MT-", rowData(spe)$gene_name, ignore.case = TRUE)
+spe <- spe[!mt, ]
+
+spe <- chooseRnaHvgs.se(spe,
+    top = ceiling(0.1 * nrow(spe)),
+    more.var.args = list(use.min.width = TRUE))
+
+rd <- rowData(spe)
+plot(rd$means, rd$variances,
+    xlab = "mean (log-expr)", ylab = "variance (log-expr)")
+o <- order(rd$means)
+lines(rd$means[o], rd$fitted[o], col = "dodgerblue")
+
+sel <- rownames(spe)[rd$hvg]
+length(sel)
+```
+
+### PCA and UMAP
+
+```{r}
+spe <- runPca.se(spe, features = sel, number = 50)
+colnames(reducedDim(spe, "PCA")) <- paste0("PC", seq_len(50))
+spe <- runUmap.se(spe, reddim.type = "PCA")
+reducedDimNames(spe)
+```
+
+### Challenge 1: Principal components in space (5 min)
+
+Copy PC1 and PC2 into `colData` and plot them with `plotCoords()`. Does
+either PC look like the cortical layers?
+
+```{r}
+# YOUR TURN
+
+```
+
+
+## 2.4 Spatial Domains and Marker Genes
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+library(scrapper)
+library(BayesSpace)
+
+set.seed(100)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m2_dlpfc_pca.rds"))  # normalized + PCA
+```
+
+### Spatially-aware clustering with BayesSpace
+
+[`BayesSpace`][bayesspace] clusters spots with a Bayesian model whose prior
+encourages **neighboring spots to share a label**. The result is smoother,
+more contiguous domains than you get from clustering on expression alone.
+
+```{r}
+.spe <- spatialPreprocess(spe, skip.PCA = TRUE)       # reuse our PCs
+.spe <- spatialCluster(.spe, nrep = 1000, burn.in = 100, q = 10, d = 20)
+spe$BayesSpace <- factor(.spe$spatial.cluster)
+table(spe$BayesSpace)
+```
+
+```{r}
+plotCoords(spe, annotate = "ground_truth", pal = "libd_layer_colors") +
+    ggtitle("Manual annotation") |
+plotCoords(spe, annotate = "BayesSpace", pal = unname(pals::trubetskoy())) +
+    ggtitle("BayesSpace (q = 10)")
+
+table(spe$BayesSpace, spe$ground_truth, useNA = "ifany")
+```
+
+### Marker genes
+
+`scoreMarkers.se()` compares each domain against all others and returns
+effect sizes (e.g. Cohen's *d*) for every gene.
+
+```{r}
+mgs <- scoreMarkers.se(spe, groups = spe$BayesSpace)
+top <- lapply(mgs, \(df) rownames(df)[df$cohens.d.min.rank <= 2])
+top <- unique(unlist(top))
+length(top)
+
+# average expression per domain, as a heatmap
+pbs <- aggregateAcrossCells.se(spe[top, ],
+    factors = spe$BayesSpace, assay.type = "logcounts")
+means <- t(t(assay(pbs, "sums")) / pbs$counts)
+mtx <- t(means)
+colnames(mtx) <- rowData(pbs)$gene_name
+pheatmap(mtx, scale = "column")
+```
+
+### Challenge 1: Does spatial information help? (7 min)
+
+Cluster the same PCs **without** spatial information, using a shared
+nearest-neighbor graph and Leiden:
+
+```{r}
+spe <- clusterGraph.se(spe, num.neighbors = 20, method = "leiden",
+    resolution = 0.5, reddim.type = "PCA", output.name = "Leiden")
+```
+
+Then plot `Leiden` next to `BayesSpace`. Which result looks more like the
+manually annotated layers, and why?
+
+```{r}
+# YOUR TURN
+
+```
+
+### Challenge 2 (optional): Plot a marker
+
+Pick one gene from `colnames(mtx)` that the heatmap marks as specific to one
+domain, and plot its `logcounts` in space. Does it match the domain?
+
+```{r}
+# YOUR TURN
+
+```
+
+[bayesspace]: https://bioconductor.org/packages/BayesSpace
+
+
+## 2.5 Spatially Variable Genes
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+library(nnSVG)
+library(DESpace)
+
+set.seed(123)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m2_dlpfc_cl.rds"))  # with BayesSpace domains
+```
+
+### Three ways to rank genes
+
+| Approach | Question | Uses coordinates? | Needs labels? |
+|---|---|---|---|
+| **HVGs** | Which genes vary more than expected by chance? | No | No |
+| **DEGs / markers** | Which genes differ between clusters? | No | Yes |
+| **SVGs** | Which genes have spatially structured expression? | **Yes** | `nnSVG`: no; `DESpace`: yes (domains) |
+
+### `nnSVG`: label-free SVGs
+
+[`nnSVG`][nnsvg] fits a Gaussian process for each gene and tests whether a
+spatial covariance term improves the fit. It is accurate but slow on large
+datasets. Here we **subsample 100 spots** and filter genes strictly, so it
+runs in seconds. Skip both shortcuts in a real analysis.
+
+```{r}
+sub <- spe[, sample(ncol(spe), 100)]
+sub <- filter_genes(sub,
+    filter_genes_ncounts = 10,   # at least 10 counts in
+    filter_genes_pcspots = 3)    # at least 3% of spots
+sub <- normalizeRnaCounts.se(sub)
+
+set.seed(123)
+sub <- nnSVG(sub)
+
+res_nnSVG <- rowData(sub)
+table(res_nnSVG$padj <= 0.05)
+head(res_nnSVG[order(res_nnSVG$rank), c("gene_name", "LR_stat", "prop_sv", "padj")])
+```
+
+### `DESpace`: SVGs using spatial domains
+
+[`DESpace`][despace] uses the spatial domains as a summary of space. It tests
+whether a gene's expression changes **across domains**. It is fast and works
+on all spots.
+
+```{r}
+res <- svg_test(spe, cluster_col = "BayesSpace")
+res_DESpace <- res$gene_results
+head(res_DESpace)
+table(res_DESpace$FDR <= 0.05)
+```
+
+### Challenge 1: Plot the top SVGs (7 min)
+
+1. Take the top 3 genes from `nnSVG` (by `rank`) and the top 3 from
+   `DESpace` (first rows of `res_DESpace`). `DESpace` reports Ensembl
+   IDs in `gene_id`, so convert them to symbols.
+2. Plot each gene's `logcounts` in space with `plotCoords()`.
+3. Do both methods find layer-like patterns? Is any gene a known DLPFC
+   marker (e.g. *MOBP*, *SNAP25*)?
+
+```{r}
+# YOUR TURN
+
+```
+
+[nnsvg]: https://bioconductor.org/packages/nnSVG
+[despace]: https://bioconductor.org/packages/DESpace
+
+
+## 2.6 Cell-type Deconvolution
+
+### Why deconvolve?
+
+A Visium spot is 55 µm wide, while a typical immune cell is about 10 µm. Each
+spot's counts are therefore a **mixture** of several cells.
+**Reference-based deconvolution** estimates the proportion of each cell type
+per spot. It uses an annotated single-cell (or single-nucleus) reference from
+the same tissue.
+
+We use a human breast cancer Visium section with a matched Chromium
+scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
+**RCTD** ([`spacexr`][spacexr]).
+
+### Setup
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+
+ws_data <- Sys.getenv("WS_DATA")
+vis <- readRDS(file.path(ws_data, "m2_breast_vis.rds"))   # Visium, post-QC
+sce <- readRDS(file.path(ws_data, "m2_breast_ref.rds"))   # Chromium reference
+table(sce$Annogrp)
+table(vis$anno)                                            # pathology annotation
+```
+
+### Running RCTD
+
+This is the code that produced the checkpoint. RCTD takes several minutes,
+so **don't run it now**. Load the saved weights below instead.
+
+```{r}
+#| eval: false
+# NOT RUN in the workshop (takes several minutes; results are in the checkpoint)
+library(spacexr)
+rctd_data <- createRctd(vis, sce, cell_type_col = "Annogrp")
+res <- runRctd(rctd_data, max_cores = 4, rctd_mode = "full")
+ws <- assay(res)
+ws <- sweep(ws, 2, colSums(ws), `/`)          # proportions sum to 1
+ws_rctd <- data.frame(t(as.matrix(ws)))
+```
+
+```{r}
+ws_rctd <- readRDS(file.path(ws_data, "m2_breast_rctd_weights.rds"))
+round(head(ws_rctd), 2)
+
+# add proportions to colData
+colData(vis)[names(ws_rctd)] <- ws_rctd[colnames(vis), ]
+```
+
+### Map the proportions
+
+```{r}
+cts <- names(ws_rctd)
+lapply(cts, \(ct) plotCoords(vis, annotate = ct, point_size = 0.3) + ggtitle(ct)) |>
+    wrap_plots(nrow = 3) &
+    scale_color_gradientn(colors = pals::jet(), limits = c(0, 1)) &
+    theme(legend.key.width = unit(0.5, "lines"))
+```
+
+### Challenge 1: Does deconvolution agree with pathology? (4 min)
+
+1. Give each spot the label of its **most abundant** cell type, stored as
+   `vis$RCTD`.
+2. Cross-tabulate `vis$RCTD` against the pathology annotation `vis$anno`.
+   Do the tumor-dominated spots fall in the tumor regions?
+
+```{r}
+# YOUR TURN
+
+```
+
+### Practical tips
+
+- The reference should come from the **same tissue** and, ideally, the same
+  condition, with the cell types you expect.
+- Coarse labels (e.g. "T cells", not 12 T cell subtypes) are estimated more
+  reliably.
+- RCTD and CARD are two widely used methods. OSTA Chapter 13 compares them.
+
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[spacexr]: https://bioconductor.org/packages/spacexr
+
+
+## 2.7 Visium HD (Instructor Demo)
+
+### Watch, don't type
+
+The instructor runs this episode on the projector. Visium HD objects are large,
+and even one zoomed-in region uses more memory than our learner sessions have.
+The code is here so you can run it after the workshop.
+
+### From spots to bins
+
+Visium HD captures RNA on a continuous grid of **2 × 2 µm** squares. Space
+Ranger also aggregates these into **8 µm** and **16 µm** bins. Newer versions
+can also assign the 2 µm squares to **segmented cells** from the H&E image.
+
+| Bin size | Pros | Cons |
+|---|---|---|
+| 2 µm | Subcellular | Very sparse (a handful of UMIs per bin), huge |
+| 8 µm | About cell-sized | Bins still split or merge cells |
+| 16 µm | More counts per bin, manageable size | Mixtures of a few cells (like small Visium spots) |
+| Segmented | Single cells | Depends on segmentation quality |
+
+### Demo: human colon, 16 µm bins, one region
+
+The dataset is a human colorectal cancer section ([de Oliveira et al.,
+2025][oliveira]). The checkpoint holds the 16 µm bins of one zoomed region
+(the same region as OSTA Chapter 16), after removing bins with ≤ 400 UMIs.
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(scrapper)
+library(SpotSweeper)
+library(Banksy)
+
+ws_data <- Sys.getenv("WS_DATA")
+vhd <- readRDS(file.path(ws_data, "m2_vhd16_roi.rds"))
+dim(vhd)
+
+plotVisium(vhd, annotate = "libsize", zoom = TRUE, point_shape = 22,
+    point_size = 1.3)
+```
+
+**Local QC**, as in episode 2.2:
+
+```{r}
+mt <- grepl("^MT-", rownames(vhd))
+vhd <- quickRnaQc.se(vhd, subsets = list(mt = mt))
+vhd <- localOutliers(vhd, metric = "sum", direction = "lower", log = TRUE)
+vhd <- localOutliers(vhd, metric = "detected", direction = "lower", log = TRUE)
+vhd <- localOutliers(vhd, metric = "subset.proportion.mt", direction = "higher", log = FALSE)
+vhd$discard <- vhd$sum_outliers | vhd$detected_outliers |
+    vhd$subset.proportion.mt_outliers
+table(vhd$discard)
+vhd <- vhd[, !vhd$discard]
+```
+
+**Normalize, select HVGs, and cluster with Banksy.** Banksy augments each
+bin's expression with its neighbors' expression (`lambda` controls how much),
+then clusters as usual.
+
+```{r}
+vhd <- normalizeRnaCounts.se(vhd)
+vhd <- chooseRnaHvgs.se(vhd, top = 3e3, more.var.args = list(use.min.width = TRUE))
+hvg <- rownames(vhd)[rowData(vhd)$hvg]
+
+set.seed(112358)
+tmp <- vhd[hvg, ]
+tmp <- computeBanksy(tmp, assay_name = "logcounts",
+    coord_names = c("array_row", "array_col"), k_geom = 8)
+tmp <- runBanksyPCA(tmp, lambda = 0.2, npcs = 20)
+reducedDim(vhd, "PCA") <- reducedDim(tmp)
+
+vhd <- clusterGraph.se(vhd, num.neighbors = 20,
+    method = "leiden", resolution = 1.2,
+    more.build.args = list(weight.scheme = "jaccard"),
+    more.cluster.args = list(leiden.objective = "modularity", seed = 112358),
+    reddim.type = "PCA", output.name = "Banksy")
+
+plotCoords(vhd, annotate = "Banksy", point_shape = 15, point_size = 0.4,
+    pal = unname(pals::kelly()))
+```
+
+**Markers for each cluster:**
+
+```{r}
+mgs <- scoreMarkers.se(vhd, groups = vhd$Banksy)
+lapply(mgs, \(df) head(rownames(df), 3))
+```
+
+[oliveira]: https://doi.org/10.1038/s41588-025-02193-3

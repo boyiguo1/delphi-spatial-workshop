@@ -1,0 +1,361 @@
+---
+title: "Module 1: Foundations"
+format: html
+editor_options:
+  chunk_output_type: inline
+---
+
+Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
+Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
+## 1.1 The Spatial Omics Landscape
+
+### Expression plus location
+
+Single-cell RNA-seq tells us *what* cells express, but tissue dissociation
+throws away *where* those cells were. Spatial transcriptomics keeps the
+coordinates. Every measurement comes with an (x, y) position in the tissue,
+and often a matching histology image (H&E or immunofluorescence).
+
+Platforms fall into two broad families.
+
+### Sequencing-based platforms
+
+mRNA is captured onto a slide covered in **spatially barcoded** capture
+locations. The barcodes are sequenced, and each read is assigned back to the
+location it came from.
+
+- **10x Genomics Visium**: about 5,000 *spots*, each 55 µm in diameter, with
+  centers 100 µm apart. Each spot usually covers several cells.
+- **10x Genomics Visium HD**: a continuous grid of 2 × 2 µm squares, usually
+  analyzed after *binning* to 8 µm or 16 µm squares, or after segmentation
+  into cells.
+- Others: Stereo-seq, Slide-seq and similar.
+
+**Strength:** the whole transcriptome is measured without choosing genes in
+advance. **Weakness:** resolution is set by the capture grid, and one spot
+(or bin) can mix several cells.
+
+### Imaging-based platforms
+
+Individual RNA molecules are detected *in situ* by repeated rounds of probe
+hybridization and imaging. Cells are then **segmented** from the images, and
+molecules are assigned to cells.
+
+- **10x Genomics Xenium**: targeted panels of hundreds to thousands of genes.
+- **Bruker CosMx SMI**: targeted panels of about 1,000 to 6,000 genes.
+- Others: MERFISH/MERSCOPE, seqFISH and similar.
+
+**Strength:** subcellular resolution; the data are single *cells* (and
+single molecules). **Weakness:** only the genes on the panel are measured,
+and errors in cell segmentation propagate into every downstream step.
+
+### The observational unit changes everything
+
+| Platform | What one column of the count matrix is |
+|---|---|
+| Visium | a **spot** (about 1 to 10 cells) |
+| Visium HD | a **bin** (8 or 16 µm square) or a segmented cell |
+| Xenium, CosMx | a **segmented cell** |
+
+Many analysis choices follow from this, for example whether you need
+*deconvolution* (Module 2) or *cell-type annotation and neighborhoods*
+(Module 3).
+
+Spatial *multi-omics* is growing quickly too: spatial proteomics (IMC, CODEX),
+chromatin accessibility, and metabolites by mass spectrometry imaging. The
+data structures you learn today carry over, but this workshop focuses on
+transcriptomics.
+
+### Challenge 1: Pick a platform (5 min, discuss in pairs)
+
+For each study, which family would you choose (sequencing or imaging), and why?
+
+1. Discover which genes vary along cortical layers in a postmortem human brain
+   region with no prior gene list.
+2. Measure how often CD8 T cells sit within 20 µm of tumor cells in 40 FFPE
+   biopsies.
+3. Map an unknown cell state that you first found in scRNA-seq, using a panel
+   built from your scRNA-seq markers.
+
+```{r}
+# YOUR TURN
+
+```
+
+
+## 1.2 Experimental Design
+
+### From tissue to data
+
+Every step between collecting tissue and getting a count matrix can leave a
+mark on the data.
+
+- **Collection and fixation.** Delayed fixation causes hypoxic stress
+  signatures. Rough handling causes "crush" artifacts.
+- **Sectioning.** Folds, tears and "knife chatter" create local hot or cold
+  spots. Module 2 shows how to detect these with *local* QC.
+- **Fresh frozen (FF) vs. FFPE.** FF usually has better RNA integrity. FFPE
+  preserves morphology and is the clinical standard, but it fragments RNA, so
+  it needs probe-based capture chemistry. For FFPE, DV200 is often a better
+  quality metric than RIN.
+
+### Look at the H&E first
+
+Histology QC (H&E, DAPI) is often the most informative QC step. It shows
+tissue orientation and necrotic or artifact-rich regions, and it helps you
+choose regions of interest. Look at the image *before* you look at the counts.
+
+### Units of analysis
+
+| Unit | Definition | Example |
+|---|---|---|
+| **Biological unit (BU)** | What you want to generalize to | a donor, a mouse |
+| **Experimental unit (EU)** | Smallest thing independently assigned to a condition | usually a donor or tissue block |
+| **Observational unit (OU)** | What is actually measured | a spot, a bin, a cell |
+
+When you compare conditions (e.g. control vs. disease), your sample size *N*
+is the number of **EUs**, not the number of spots or cells. Treating
+10 million cells from 4 donors as *N* = 10 million is
+**pseudo-replication**. It produces tiny p-values that don't generalize.
+Module 4 returns to this with multi-sample methods that test at the sample
+level.
+
+Other design points:
+
+- **Randomize samples across slides and batches.** Don't put all controls on
+  slide 1 and all cases on slide 2.
+- **Serial sections are technical replicates.** They improve precision for one
+  donor but do not increase *N*.
+- **Know your structure size in advance.** Cortical layers, tumor nests and
+  lymphoid aggregates have typical sizes. Pick the platform and field of view
+  to capture them.
+
+### Challenge 1: Spot the problem (5 min, discuss in pairs)
+
+A lab plans this study:
+
+> "We will run Visium on 2 slides. Slide A has 4 sections from **one** control
+> mouse; slide B has 4 sections from **one** knockout mouse. That's about
+> 20,000 spots per group, so we will have plenty of power to find genes that
+> differ between knockout and control."
+
+What are the two biggest problems, and how would you fix them on the same
+budget of 8 capture areas?
+
+```{r}
+# YOUR TURN
+
+```
+
+
+## 1.3 The SpatialExperiment Class
+
+### One object for everything
+
+Bioconductor stores spatial transcriptomics data in a
+[`SpatialExperiment`][spe] (SPE). If you have used `SingleCellExperiment`,
+you already know most of it. SPE adds two slots:
+
+- **`spatialCoords`**: an (x, y) matrix with one row per spot or cell.
+- **`imgData`**: the histology images and their scale factors.
+
+Rows are **features** (genes). Columns are **observations**: spots, bins or
+cells, depending on the platform.
+
+### Load the data
+
+We use one sample (151673) of the human dorsolateral prefrontal cortex (DLPFC)
+Visium dataset ([Maynard et al., 2021][maynard]). Its spots are manually
+annotated with the six cortical layers plus white matter.
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m1_dlpfc_raw.rds"))
+spe
+```
+
+### Explore the slots
+
+```{r}
+# assays: gene x spot matrices
+assayNames(spe)
+dim(counts(spe))
+counts(spe)[1:5, 1:5]
+
+# rowData: one row per gene
+head(rowData(spe))
+
+# colData: one row per spot
+head(colData(spe))
+
+# spatial coordinates (in full-resolution image pixels)
+head(spatialCoords(spe))
+spatialCoordsNames(spe)
+
+# images
+imgData(spe)
+```
+
+### Useful `colData` columns in this dataset
+
+- `in_tissue`: 1 if the spot overlaps tissue, 0 if it lies on background
+  glass.
+- `array_row`, `array_col`: the spot's position on the Visium grid.
+- `ground_truth`: manually annotated cortical layer.
+- `cell_count`: number of nuclei per spot, from image segmentation.
+
+### A first spatial plot
+
+`ggspavis` provides `ggplot2`-based plots for SPE objects.
+`plotVisium()` draws spots on top of the H&E image. `plotCoords()` draws
+the coordinates only.
+
+```{r}
+# keep spots over tissue
+spe <- spe[, spe$in_tissue == 1]
+dim(spe)
+
+plotVisium(spe, annotate = "ground_truth", pal = "libd_layer_colors") |
+    plotCoords(spe, annotate = "ground_truth", pal = "libd_layer_colors")
+```
+
+### Challenge 1: Plot a gene (5 min)
+
+Plot the raw counts of the oligodendrocyte marker *MOBP* across the tissue.
+Where is it highest?
+
+Hint: `plotCoords()` takes `annotate` (a column of `colData` **or** a gene
+name), `feature_names` (which `rowData` column holds gene names) and
+`assay_name`.
+
+```{r}
+# YOUR TURN
+
+```
+
+### Challenge 2: Cells per spot (5 min)
+
+1. How many cells does a typical spot contain? Use `summary()` and `hist()` on
+   `spe$cell_count`.
+2. How many spots contain **zero** cells? Why might that be?
+
+```{r}
+# YOUR TURN
+
+```
+
+[spe]: https://bioconductor.org/packages/SpatialExperiment
+[maynard]: https://doi.org/10.1038/s41593-020-00787-0
+
+
+## 1.4 Example Datasets and Importing Data
+
+### What the instruments give you
+
+**Visium** (Space Ranger output):
+
+```
+outs/
+├── filtered_feature_bc_matrix/   # gene x spot counts (spots over tissue)
+├── raw_feature_bc_matrix/        # all spots
+└── spatial/
+    ├── tissue_positions.csv      # spot coordinates
+    ├── scalefactors_json.json    # pixel scale factors
+    └── tissue_lowres_image.png   # H&E image
+```
+
+**Xenium** (Xenium Onboard Analysis output):
+
+```
+outs/
+├── cell_feature_matrix.h5        # gene x cell counts
+├── cells.parquet                 # per-cell metadata (area, centroid)
+├── transcripts.parquet           # every detected molecule with x, y, z
+├── cell_boundaries.parquet       # segmentation polygons
+└── nucleus_boundaries.parquet
+```
+
+### Readers
+
+| Platform | Function | Package |
+|---|---|---|
+| Visium | `TENxVisium(...)` then `import()` | `VisiumIO` |
+| Visium HD | `TENxVisiumHD(..., bin_size = "016")` then `import()` | `VisiumIO` |
+| Xenium | `readXeniumSXE()` | `SpatialExperimentIO` |
+| CosMx | `readCosmxSXE()` | `SpatialExperimentIO` |
+
+For example, OSTA reads a Visium run like this. **Don't run it today**; we use
+prepared objects instead.
+
+```{r}
+#| eval: false
+# NOT RUN in the workshop (shown for reference)
+library(VisiumIO)
+vis <- TENxVisium(
+    spacerangerOut = "path/to/outs",
+    processing = "filtered",
+    format = "h5",
+    images = "lowres") |>
+    import()
+```
+
+### Where the workshop data come from
+
+All datasets come from the OSTA book. They are distributed through the
+[`STexampleData`][stex] and [`OSTA.data`][ostadata] packages, which download
+the files from ExperimentHub and OSF. Your instructor ran this download
+**once** and saved each object to `WS_DATA`, so nothing is downloaded during
+the workshop. On your own computer, `OSTA.data::OSTA.data_list()` lists
+everything that is available.
+
+### Load a Xenium dataset
+
+This is a human breast cancer section measured with a 313-gene Xenium panel
+([Janesick et al., 2023][janesick]). You will analyze it in Module 3.
+
+```{r}
+library(SpatialExperiment)
+library(ggspavis)
+library(patchwork)
+
+ws_data <- Sys.getenv("WS_DATA")
+xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
+xen
+```
+
+### Challenge 1: Visium vs. Xenium (10 min)
+
+Load the Visium DLPFC object again (`m1_dlpfc_raw.rds`) and compare it with
+`xen`:
+
+1. How many features (rows) and observations (columns) does each have?
+2. What are the spatial coordinate names in each?
+3. Which per-observation QC columns does Xenium provide that Visium does not?
+4. Plot the cell centroids of `xen` with `plotCoords()`. Use `point_size = 0`
+   and `y_reverse = FALSE`, because Xenium coordinates have the origin at the
+   bottom left.
+
+```{r}
+# YOUR TURN
+
+```
+
+### Challenge 2 (optional): Which file has the molecules?
+
+You want to study *where inside cells* a transcript sits (subcellular
+localization). Which Xenium output file do you need, and why is it not
+in the `SpatialExperiment` you just loaded?
+
+```{r}
+# YOUR TURN
+
+```
+
+[stex]: https://bioconductor.org/packages/STexampleData
+[ostadata]: https://bioconductor.org/packages/OSTA.data
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
