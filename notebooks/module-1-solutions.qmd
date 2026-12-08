@@ -16,7 +16,9 @@ throws away *where* those cells were. Spatial transcriptomics keeps the
 coordinates. Every measurement comes with an (x, y) position in the tissue,
 and often a matching histology image (H&E or immunofluorescence).
 
-Platforms fall into two broad families.
+Platforms fall into two broad families. For a broader survey of the
+technologies, see [Moffitt et al. (2022)][moffitt] and the OSTA chapter on
+[spatial omics][osta-omics].
 
 ### Sequencing-based platforms
 
@@ -25,11 +27,13 @@ locations. The barcodes are sequenced, and each read is assigned back to the
 location it came from.
 
 - **10x Genomics Visium**: about 5,000 *spots*, each 55 µm in diameter, with
-  centers 100 µm apart. Each spot usually covers several cells.
+  centers 100 µm apart. Each spot usually covers several cells. Visium is the
+  commercial successor of the Spatial Transcriptomics method of
+  [Ståhl et al. (2016)][stahl].
 - **10x Genomics Visium HD**: a continuous grid of 2 × 2 µm squares, usually
   analyzed after *binning* to 8 µm or 16 µm squares, or after segmentation
-  into cells.
-- Others: Stereo-seq, Slide-seq and similar.
+  into cells ([de Oliveira et al., 2025][oliveira]).
+- Others: Stereo-seq ([Chen et al., 2022][stereoseq]), Slide-seq and similar.
 
 **Strength:** the whole transcriptome is measured without choosing genes in
 advance. **Weakness:** resolution is set by the capture grid, and one spot
@@ -41,9 +45,13 @@ Individual RNA molecules are detected *in situ* by repeated rounds of probe
 hybridization and imaging. Cells are then **segmented** from the images, and
 molecules are assigned to cells.
 
-- **10x Genomics Xenium**: targeted panels of hundreds to thousands of genes.
-- **Bruker CosMx SMI**: targeted panels of about 1,000 to 6,000 genes.
-- Others: MERFISH/MERSCOPE, seqFISH and similar.
+- **10x Genomics Xenium**: targeted panels of hundreds to thousands of genes
+  ([Janesick et al., 2023][janesick]).
+- **Bruker CosMx SMI**: targeted panels of about 1,000 or 6,000 genes. Bruker
+  now also offers a [whole-transcriptome panel][cosmx] of more than 19,000
+  genes, which blurs the line between the two families.
+- Others: MERFISH/MERSCOPE ([Chen et al., 2015][merfish]), seqFISH and
+  similar.
 
 **Strength:** subcellular resolution; the data are single *cells* (and
 single molecules). **Weakness:** only the genes on the panel are measured,
@@ -91,13 +99,23 @@ For each study, which family would you choose (sequencing or imaging), and why?
 There is often no single right answer. Budget, tissue type (FFPE vs. fresh
 frozen) and panel availability matter too.
 
+[moffitt]: https://doi.org/10.1038/s41576-022-00515-3
+[osta-omics]: https://www.bioconductor.org/books/release/OSTA/pages/bkg-spatial-omics.html
+[stahl]: https://doi.org/10.1126/science.aaf2403
+[oliveira]: https://doi.org/10.1038/s41588-025-02193-3
+[stereoseq]: https://doi.org/10.1016/j.cell.2022.04.003
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[cosmx]: https://www.brukerspatialbiology.com/
+[merfish]: https://doi.org/10.1126/science.aaa6090
+
 
 ## 1.2 Experimental Design
 
 ### From tissue to data
 
 Every step between collecting tissue and getting a count matrix can leave a
-mark on the data.
+mark on the data. This episode follows the OSTA chapter on
+[experimental design][osta-design], which covers each step in more detail.
 
 - **Collection and fixation.** Delayed fixation causes hypoxic stress
   signatures. Rough handling causes "crush" artifacts.
@@ -105,8 +123,10 @@ mark on the data.
   spots. Module 2 shows how to detect these with *local* QC.
 - **Fresh frozen (FF) vs. FFPE.** FF usually has better RNA integrity. FFPE
   preserves morphology and is the clinical standard, but it fragments RNA, so
-  it needs probe-based capture chemistry. For FFPE, DV200 is often a better
-  quality metric than RIN.
+  it needs probe-based capture chemistry ([Hedegaard et al., 2014][hedegaard]).
+  For FFPE, DV200, the percentage of RNA fragments longer than 200
+  nucleotides ([Matsubara et al., 2020][dv200]), is often a better quality
+  metric than the RNA integrity number (RIN; [Schroeder et al., 2006][rin]).
 
 ### Look at the H&E first
 
@@ -125,7 +145,10 @@ choose regions of interest. Look at the image *before* you look at the counts.
 When you compare conditions (e.g. control vs. disease), your sample size *N*
 is the number of **EUs**, not the number of spots or cells. Treating
 10 million cells from 4 donors as *N* = 10 million is
-**pseudo-replication**. It produces tiny p-values that don't generalize.
+**pseudo-replication** ([Lazic, 2010][lazic]). It produces tiny p-values
+that don't generalize. In single-cell data, methods that aggregate cells per
+sample before testing ("pseudo-bulk") control false discoveries much better
+than methods that treat cells as replicates ([Squair et al., 2021][squair]).
 Module 4 returns to this with multi-sample methods that test at the sample
 level.
 
@@ -160,14 +183,22 @@ budget of 8 capture areas?
    (batch), so any slide effect looks like a genotype effect. **Fix:** put
    2 control and 2 knockout sections on *each* slide.
 
+[osta-design]: https://lmweber.org/OSTA/pages/bkg-exp-design.html
+[hedegaard]: https://doi.org/10.1371/journal.pone.0098187
+[dv200]: https://doi.org/10.1155/2020/9349132
+[rin]: https://doi.org/10.1186/1471-2199-7-3
+[lazic]: https://doi.org/10.1186/1471-2202-11-5
+[squair]: https://doi.org/10.1038/s41467-021-25960-2
+
 
 ## 1.3 The SpatialExperiment Class
 
 ### One object for everything
 
 Bioconductor stores spatial transcriptomics data in a
-[`SpatialExperiment`][spe] (SPE). If you have used `SingleCellExperiment`,
-you already know most of it. SPE adds two slots:
+[`SpatialExperiment`][spe] (SPE; [Righelli et al., 2022][righelli]). If you have used `SingleCellExperiment`,
+you already know most of it (see [Amezquita et al., 2020][osca], the
+reference for single-cell analysis with Bioconductor). SPE adds two slots:
 
 - **`spatialCoords`**: an (x, y) matrix with one row per spot or cell.
 - **`imgData`**: the histology images and their scale factors.
@@ -278,11 +309,28 @@ cell processes passing through them. This is why a "spot" is not a
 
 [spe]: https://bioconductor.org/packages/SpatialExperiment
 [maynard]: https://doi.org/10.1038/s41593-020-00787-0
+[righelli]: https://doi.org/10.1093/bioinformatics/btac299
+[osca]: https://doi.org/10.1038/s41592-019-0654-x
 
 
 ## 1.4 Example Datasets and Importing Data
 
+So far we have worked with a `SpatialExperiment` that was already built for
+us. In practice, your data arrive as a folder of files from the vendor's
+software, and the first step of any analysis is to turn that folder into an
+R object. This episode answers three practical questions: what is in those
+folders, which Bioconductor function turns each one into a
+`SpatialExperiment`, and how an imaging-based dataset differs from the Visium
+data you have seen so far.
+
 ### What the instruments give you
+
+Neither platform hands you a single file. Each run produces a directory of
+outputs from the vendor's processing pipeline: **Space Ranger** for Visium
+and **Xenium Onboard Analysis** (run on the instrument itself) for Xenium.
+Both folders contain far more than you need for a standard analysis, such as
+web summaries, log files and intermediate results. You only need to know a
+few of the files to understand what a reader function is doing for you.
 
 **Visium** (Space Ranger output):
 
@@ -296,6 +344,22 @@ outs/
     └── tissue_lowres_image.png   # H&E image
 ```
 
+A Visium dataset has three parts. The **count matrix** comes in two versions:
+`raw` contains every spot on the capture area, and `filtered` keeps only
+the spots that Space Ranger thinks lie over tissue. The **spot positions** in
+`tissue_positions.csv` give each barcode's row and column on the array and
+its pixel coordinates in the full-resolution image. The **images** are saved
+downsampled (`lowres`, and also `hires`), so `scalefactors_json.json`
+records how to convert full-resolution pixel coordinates to each image. If
+spots and image do not line up in a plot, the scale factor is usually the
+cause.
+
+Visium HD output looks similar, but Space Ranger writes one set of these
+files per bin size, under `binned_outputs/square_002um/`, `square_008um/` and
+`square_016um/`, and stores spot positions as `tissue_positions.parquet`
+instead of a CSV file. The OSTA chapter on [importing data][osta-import]
+lists the output files of each platform.
+
 **Xenium** (Xenium Onboard Analysis output):
 
 ```
@@ -307,7 +371,41 @@ outs/
 └── nucleus_boundaries.parquet
 ```
 
+A Xenium run is organized around **cells and molecules** instead of a grid.
+The instrument first detects every transcript and records its position in
+`transcripts.parquet`. It then segments cells from the morphology
+(DAPI and membrane stain) images, saves their outlines in the
+`*_boundaries.parquet` files, and counts the transcripts inside each cell to
+build `cell_feature_matrix.h5`. The `cells.parquet` table holds one row per
+cell with its centroid, area and summary counts. The folder also contains
+the large morphology images themselves, which we do not use in this
+workshop.
+
+Notice the levels of detail: molecules → cell polygons → a cell × gene table.
+Most analyses, including everything in Module 3, start from the table at the
+end of that chain.
+
+In short, the files to recognize are:
+
+| What you need | Visium | Xenium |
+|---|---|---|
+| Counts | `filtered_feature_bc_matrix/` | `cell_feature_matrix.h5` |
+| Coordinates | `spatial/tissue_positions.csv` (spot centers, pixels) | `cells.parquet` (cell centroids, µm) |
+| Image or shapes | `spatial/tissue_*_image.png` + `scalefactors_json.json` | `cell_boundaries.parquet`, `nucleus_boundaries.parquet` |
+| Molecules | (not available) | `transcripts.parquet` |
+
 ### Readers
+
+You could read each of these files yourself and assemble the pieces by hand,
+but it is easy to get the barcodes, coordinates and scale factors out of
+step. Reader functions do this for you: they find the right files in the
+output folder, match the counts to their coordinates, attach the image
+(Visium) or per-cell metadata (Xenium), and return one `SpatialExperiment`.
+The rule of thumb is simple: **`VisiumIO` for sequencing-based 10x data
+(Visium, Visium HD), `SpatialExperimentIO` for imaging-based data (Xenium,
+CosMx)**. For Xenium there is also a dedicated reader package, `XeniumIO`,
+which separates the gene targets from negative-control and blank codewords
+automatically.
 
 | Platform | Function | Package |
 |---|---|---|
@@ -316,7 +414,10 @@ outs/
 | Xenium | `readXeniumSXE()` | `SpatialExperimentIO` |
 | CosMx | `readCosmxSXE()` | `SpatialExperimentIO` |
 
-For example, OSTA reads a Visium run like this. **Don't run it today**; we use
+The `VisiumIO` readers work in two steps. `TENxVisium()` describes *what*
+to read (which output folder, filtered or raw counts, which image), and
+`import()` does the reading. The `SpatialExperimentIO` readers do both in one
+call. For example, OSTA reads a Visium run and a Xenium run like this. **Don't run it today**; we use
 prepared objects instead.
 
 ```{r}
@@ -329,7 +430,19 @@ vis <- TENxVisium(
     format = "h5",
     images = "lowres") |>
     import()
+
+library(SpatialExperimentIO)
+xen <- readXeniumSXE(dirName = "path/to/outs")
 ```
+
+In both cases you point the reader at the `outs/` folder, not at individual
+files. The reader knows the folder layout shown above.
+
+Whichever reader you use, check the result before you start analyzing: print
+the object, confirm the dimensions match what Space Ranger or the Xenium
+summary reported, and make a quick spatial plot. A dataset that is mirrored,
+missing its image or has far fewer observations than expected is much easier
+to fix at this stage than after clustering.
 
 ### Where the workshop data come from
 
@@ -342,8 +455,10 @@ everything that is available.
 
 ### Load a Xenium dataset
 
-This is a human breast cancer section measured with a 313-gene Xenium panel
-([Janesick et al., 2023][janesick]). You will analyze it in Module 3.
+Now let's look at an imaging-based dataset. This is a human breast cancer section measured with a 313-gene Xenium panel
+([Janesick et al., 2023][janesick]). You will analyze it in Module 3, so this is a first look rather than a full
+analysis. The saved object holds the cell × gene counts and per-cell
+metadata, but not the individual transcript positions.
 
 ```{r}
 library(SpatialExperiment)
@@ -354,6 +469,13 @@ ws_data <- Sys.getenv("WS_DATA")
 xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
 xen
 ```
+
+The printout has the same structure as the Visium object from the previous
+episode: `assays`, `rowData`, `colData` and `spatialCoords`. What changes is
+the *shape* of the data. Look at the dimensions, the names of the
+coordinates and the `colData` columns, and keep in mind that each column is
+now a segmented cell, not a spot. The challenge below asks you to compare the
+two objects side by side.
 
 ### Challenge 1: Visium vs. Xenium (10 min)
 
@@ -394,17 +516,42 @@ plotCoords(xen, point_size = 0, y_reverse = FALSE)
 
 ### Challenge 2 (optional): Which file has the molecules?
 
+The `SpatialExperiment` keeps the cell × gene summary, but some questions
+need the raw molecule positions.
+
 You want to study *where inside cells* a transcript sits (subcellular
 localization). Which Xenium output file do you need, and why is it not
 in the `SpatialExperiment` you just loaded?
 
 **Solution**
 
-`transcripts.parquet`, which lists every molecule's coordinates. Readers
-such as `readXeniumSXE(..., addTx = FALSE)` leave it out by default because
-it can hold hundreds of millions of rows. The cell-by-gene matrix is enough for
+`transcripts.parquet`, which lists every molecule's coordinates.
+`readXeniumSXE()` builds the object from the cell-level files and does not
+load the molecules, because this file can hold hundreds of millions of rows. The cell-by-gene matrix is enough for
 most analyses.
+
+### What changes with imaging-based data
+
+Challenge 1 shows that both platforms give you the same kind of R object,
+but the data inside look quite different:
+
+- **Shape of the matrix.** Visium is *wide*: tens of thousands of genes over
+  a few thousand spots. Xenium is *tall*: a few hundred genes over more than
+  a hundred thousand cells. Methods that rely on the whole transcriptome,
+  such as finding highly variable genes, matter less with a targeted panel.
+  Methods that scale with the number of observations, such as neighbor
+  graphs, get more expensive.
+- **What a column means.** A Visium spot mixes several cells. A Xenium column
+  is one cell, but only as good as the segmentation that defined it.
+- **Coordinates.** Visium coordinates are image pixels, tied to an H&E image
+  through scale factors. Xenium coordinates are physical distances in µm,
+  with the origin at the bottom left, so plots need `y_reverse = FALSE`.
+- **QC information.** Xenium adds per-cell metrics (cell area, counts from
+  negative-control probes and codewords) and stores control probes as extra
+  rows. Module 3 uses these for QC instead of the mitochondrial fraction
+  that Module 2 uses for Visium.
 
 [stex]: https://bioconductor.org/packages/STexampleData
 [ostadata]: https://bioconductor.org/packages/OSTA.data
 [janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[osta-import]: https://www.bioconductor.org/books/release/OSTA/pages/bkg-importing-data.html

@@ -4,6 +4,12 @@ teaching: 10
 exercises: 10
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - Which segmented cells are low quality?
@@ -19,9 +25,20 @@ exercises: 10
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+QC for imaging data asks the same question as in Module 2: which
+observations should we not trust? The answer looks different, because the
+failure modes are different. A Xenium "cell" can be bad because the
+segmentation drew it badly, for example a polygon stretched over empty space,
+or because the tissue there was poorly preserved. The usual mitochondrial
+metric is also often unavailable, because many targeted panels contain no
+mitochondrial genes. Instead, Xenium gives us two things Visium does not:
+the **area** of each cell and **negative-control** counts.
+
 ## Setup
 
-```r
+We start again from the raw Xenium object from 1.4.
+
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -39,16 +56,22 @@ dim(xen)
 Xenium already provides `total_counts`, `cell_area` and control-probe counts.
 `quickRnaQc.se()` adds the standard `sum` and `detected`.
 
-```r
+```{r}
 xen <- quickRnaQc.se(xen, subsets = list())
 summary(xen$total_counts)
 summary(xen$cell_area)
 ```
 
+`total_counts` comes from Xenium Onboard Analysis. `sum` is the same idea
+computed from the matrix in R, so the two should be close. Look at the
+range of `cell_area`. Cells vary several-fold in size, partly through
+biology (a large tumor cell versus a small lymphocyte) and partly through
+segmentation.
+
 Bigger cells contain more molecules, so raw counts mix cell size with
 quality:
 
-```r
+```{r}
 df <- data.frame(colData(xen))
 ggplot(df, aes(cell_area, total_counts)) +
     geom_point(shape = 16, size = 0, alpha = 0.1) +
@@ -57,13 +80,30 @@ ggplot(df, aes(cell_area, total_counts)) +
     theme_minimal() + theme(aspect.ratio = 1)
 ```
 
+The plot shows a clear positive relationship on the log-log scale. A small
+cell with few molecules may be perfectly healthy, and a global threshold on
+`total_counts` would remove small cell types first. Dividing counts by area
+gives a **transcript density**. That removes most of the size effect and
+leaves what we care about: whether a cell holds as much RNA as we would
+expect for its size.
+
 ## Flag low-quality cells
 
 We flag cells whose **counts per µm²** are more than 3 MADs below the median,
 on the log scale. We also flag any cell with negative-control probe or
 codeword counts.
 
-```r
+This is the rule used in the OSTA chapter on
+[quality control][osta-imgqc]. The MAD (median absolute deviation) is a
+robust measure of spread, so the threshold adapts to the dataset instead of
+being a fixed number ([Amezquita et al., 2020][osca]). We work on
+the log scale because densities are skewed. Cells with unusually *low*
+density are typically segmentation errors that cover empty space, or cells
+in poorly preserved tissue. The control rule is stricter: a negative-control
+probe targets no real gene, so any count on it is background. We flag cells
+with even one such count.
+
+```{r}
 nc <- xen$total_counts / xen$cell_area
 ol <- isOutlier(nc, log = TRUE, type = "lower", nmads = 3)
 (th <- attr(ol, "threshold")[1])
@@ -76,6 +116,10 @@ ex <- ol | xen$control_probe_counts > 0 | xen$control_codeword_counts > 0
 mean(ex)   # fraction of cells flagged
 ```
 
+In the histogram, the blue line is the threshold on transcript density.
+`ex` combines the three criteria with "or", so a cell is flagged if it fails
+any one of them.
+
 ::::::::::::::::::::::::::::::::::::: challenge
 
 ## Challenge 1: Where are the bad cells? (6 min)
@@ -87,7 +131,7 @@ mean(ex)   # fraction of cells flagged
 
 :::::::::::::::: solution
 
-```r
+```{r}
 xen$ex <- ex
 plotCoords(xen, annotate = "ex", point_size = 0, y_reverse = FALSE) &
     scale_color_manual(values = c("lavender", "blue"))
@@ -117,7 +161,7 @@ checkpoint `m3_xenium_qc.rds`, which we load in the next episode.
 
 :::::::::::::::: solution
 
-```r
+```{r}
 xen_qc <- xen[, !xen$ex]
 ncol(xen_qc)
 ncol(readRDS(file.path(ws_data, "m3_xenium_qc.rds")))
@@ -135,9 +179,20 @@ code.
 ## CosMx and morphology-aware QC
 
 For CosMx, the `SpaceTrooper` package adds field-of-view (FOV) border effects,
-cell shape metrics and a combined QC score. See OSTA Chapter 20.
+cell shape metrics and a combined QC score ([Banzi et al., 2025][spacetrooper]).
+See the [OSTA quality control chapter][osta-imgqc].
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+Low-quality Xenium cells are those with too little RNA for their size or with
+background counts on negative-control probes. Raw counts are not a good
+measure on their own, because they mostly reflect cell size. Counts per µm²
+separate low quality from small cells. As with Visium, the flags are a
+proposal to check in space. Flagged cells along tissue edges or in sparse
+regions point to segmentation problems, while whole flagged regions suggest
+the threshold is too strict.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -147,3 +202,7 @@ cell shape metrics and a combined QC score. See OSTA Chapter 20.
   culprits.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[osta-imgqc]: https://www.bioconductor.org/books/release/OSTA/pages/img-quality-control.html
+[osca]: https://doi.org/10.1038/s41592-019-0654-x
+[spacetrooper]: https://doi.org/10.64898/2025.12.24.696336

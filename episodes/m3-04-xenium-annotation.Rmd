@@ -4,6 +4,12 @@ teaching: 8
 exercises: 7
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - Which cell type is each cluster?
@@ -19,9 +25,20 @@ exercises: 7
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+Clusters are numbers. Before we can ask spatial questions, such as which
+cells sit next to tumor or where the immune cells are, the numbers need
+names. Annotation combines three kinds of evidence: the **marker genes**
+that distinguish each cluster, a **reference labeling** from an independent
+analysis, and the **location** of each cluster in the tissue. No single one
+is enough. When all three agree, you can name a cluster with confidence.
+When they disagree, the cluster deserves a closer look.
+
 ## Setup
 
-```r
+We use the Banksy clusters from 3.3, which the checkpoint stores as the
+default `colLabels()`.
+
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -36,7 +53,12 @@ spe$k <- colLabels(spe)   # Banksy clusters
 
 ## Marker genes
 
-```r
+As in 2.4, we score every gene for every cluster against all other clusters
+and keep the genes that rank in the top three in at least one comparison.
+With a panel of a few hundred genes, this gives a heatmap small enough to
+read.
+
+```{r, fig.width=9, fig.height=6}
 mgs <- scoreMarkers.se(spe, groups = spe$k)
 top <- lapply(mgs, \(df) rownames(df)[df$cohens.d.min.rank <= 3])
 top <- unique(unlist(top))
@@ -46,12 +68,30 @@ means <- t(t(assay(pbs, "sums")) / pbs$counts)
 pheatmap(t(means), scale = "column", fontsize_col = 6)
 ```
 
+Read the heatmap one row (cluster) at a time and look for the genes that are
+high there and low elsewhere. Then ask what cell type expresses those genes.
+This is where knowledge of the tissue comes in: keratins point to epithelial
+cells, *PTPRC* to immune cells, collagens to fibroblasts, and so on. A
+cluster with no clear markers of its own, or with markers from two unrelated
+cell types, is a warning sign.
+
 ## Compare with the reference labels
 
-```r
+This dataset comes with a published annotation in `spe$Label`, from
+[Janesick et al. (2023)][janesick], who transferred labels from their matched
+single-cell (scFFPE-seq) data. Cross-tabulating our clusters against it
+shows how well the two agree.
+
+```{r}
 tab <- table(cluster = spe$k, label = spe$Label)
 round(100 * prop.table(tab, 1))      # % of each cluster in each label
 ```
+
+Each row adds up to 100%. A row dominated by one label is a cluster that
+maps cleanly onto one reference cell type. A row spread over several labels
+needs investigating. Keep in mind that the reference is also the output of
+an analysis, with its own choices and errors. Agreement is reassuring.
+Disagreement is not automatically our mistake.
 
 ::::::::::::::::::::::::::::::::::::: challenge
 
@@ -66,7 +106,7 @@ round(100 * prop.table(tab, 1))      # % of each cluster in each label
 
 :::::::::::::::: solution
 
-```r
+```{r}
 best <- apply(tab, 1, \(x) colnames(tab)[which.max(x)])
 best
 spe$k_named <- factor(best[as.character(spe$k)])
@@ -95,10 +135,21 @@ before giving it a biological name.
 ## Supervised annotation
 
 You can also transfer labels from a scRNA-seq reference, for example with
-`SingleR` and a pseudo-bulked Chromium reference restricted to the panel
-genes. OSTA Chapter 25 (Xenium workflow) shows this for this dataset.
+`SingleR` ([Aran et al., 2019][singler]) and a pseudo-bulked Chromium
+reference restricted to the panel genes. The
+[OSTA Xenium workflow][osta-xenium] shows this approach on another Xenium
+dataset. See also the OSTA chapter on [clustering and annotation][osta-clust].
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+To decide which cell type each cluster is, check that its marker genes fit a
+known cell type, that it maps mostly onto one reference label, and that it
+sits where that cell type should be in the tissue. Clusters that fail these
+checks, with mixed markers, several reference labels or locations along
+interfaces, are often artifacts of segmentation or QC rather than new cell
+types. Check their QC metrics before giving them a biological name.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -109,3 +160,8 @@ genes. OSTA Chapter 25 (Xenium workflow) shows this for this dataset.
   annotation.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[singler]: https://doi.org/10.1038/s41590-018-0276-y
+[osta-xenium]: https://www.bioconductor.org/books/release/OSTA/pages/img-workflow-xenium.html
+[osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html

@@ -1,0 +1,172 @@
+---
+title: 'Welcome and Pairing'
+teaching: 5
+exercises: 10
+---
+
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
+:::::::::::::::::::::::::::::::::::::: questions
+
+- How will we work together today?
+- What do the driver and navigator do?
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: objectives
+
+- Meet your partner and agree on who drives first.
+- Confirm that your pair has a working RStudio session with the workshop data.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Workshop concept map
+
+This map connects the workshop's two platform workflows with the spatial
+statistics used to interpret them. The colored branches distinguish the
+sequencing-based and imaging-based analyses; both depend on sound study
+design and sample-level replication.
+
+```mermaid
+flowchart TB
+    D["Study design<br/>Biological question · tissue · replication<br/>Experimental unit vs. observational unit"]
+    S["Shared data foundation<br/>SpatialExperiment: counts, annotations,<br/>coordinates and images"]
+    P{"Platform and<br/>measurement unit"}
+    D --> S --> P
+
+    subgraph SEQ["Sequencing-based • Visium and Visium HD"]
+      direction TB
+      V1["Spots, bins or segmented cells<br/>Whole-transcriptome measurements"]
+      V2["Quality control<br/>Global metrics + local outliers"]
+      V3["Normalize → HVGs / SVGs (nnSVG) → PCA"]
+      V4["Spatial domains<br/>BayesSpace / Banksy · markers · DESpace"]
+      V5["Deconvolution<br/>Reference profiles → cell-type proportions"]
+      V1 --> V2 --> V3 --> V4
+      V4 --> V5
+    end
+
+    subgraph IMG["Imaging-based • Xenium and CosMx"]
+      direction TB
+      I1["Molecules → segmented cells<br/>Targeted gene panels"]
+      I2["Cell quality control<br/>Counts per area · negative controls"]
+      I3["Normalize → PCA → clustering<br/>Leiden / Banksy"]
+      I4["Cell-type annotation<br/>Markers · reference labels · location"]
+      I5["Neighborhoods<br/>kNN or fixed radius → spatial contexts"]
+      I6["Colocalization<br/>Shared neighborhoods · tissue interfaces"]
+      I1 --> I2 --> I3 --> I4 --> I5 --> I6
+    end
+
+    P --> V1
+    P --> I1
+
+    subgraph STAT["Spatial statistics and comparisons"]
+      direction TB
+      T1["Spatial autocorrelation<br/>Moran's I · join counts"]
+      T2["Point patterns<br/>Intensity · Ripley's K · nearest-neighbor G"]
+      T3["Differential spatial patterns<br/>Compare gene patterns across conditions<br/>using sample × domain summaries"]
+      T4["Differential colocalization<br/>Compare cell-type associations across conditions<br/>while accounting for patients and images"]
+      T1 --> T3
+      T2 --> T4
+    end
+
+    V4 --> T1
+    V3 --> T1
+    V4 --> T3
+    I4 --> T2
+    I5 --> T1
+    I6 --> T2
+
+    G["Guiding principles<br/>Inspect tissue and plot results in space<br/>Check segmentation, references and neighborhood scale<br/>Use independent samples or patients for condition-level inference"]
+    T3 --> G
+    T4 --> G
+    V5 --> G
+    I6 --> G
+
+    classDef foundation fill:#e8e4fa,stroke:#6552a3,color:#201a38,stroke-width:2px
+    classDef decision fill:#fff0c7,stroke:#a77513,color:#392900,stroke-width:2px
+    classDef seq fill:#dceefa,stroke:#337da8,color:#102c3d
+    classDef imaging fill:#e0f3e7,stroke:#39835a,color:#153523
+    classDef stats fill:#fbe8d8,stroke:#b77737,color:#3b240f
+    classDef principle fill:#f9dfe3,stroke:#a94959,color:#3b1720,stroke-width:2px
+    class D,S foundation
+    class P decision
+    class V1,V2,V3,V4,V5 seq
+    class I1,I2,I3,I4,I5,I6 imaging
+    class T1,T2,T3,T4 stats
+    class G principle
+```
+
+## Working in pairs
+
+Today you work in **pairs**, using one RStudio session per pair. Pair
+programming is a good way to learn a new analysis. One person concentrates on
+typing. The other has room to think about *what* the code does and *why*.
+
+| Role | What you do |
+|---|---|
+| **Driver** | Types the code into the shared RStudio session. Says out loud what they are typing. |
+| **Navigator** | Reads the next step in the lesson, catches typos, asks "why?", and raises the **red** sticky note when the pair is stuck. |
+
+- **The less-experienced partner drives first.** Typing is how you learn the
+  code.
+- **Swap roles at every module boundary**, so each of you drives for two
+  modules.
+- **Use the session of the partner who has a working CHPC account.** Swap seats
+  to change drivers. Never share passwords.
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## Sticky notes
+
+- **Green**: "We finished the challenge" or "We're fine."
+- **Red**: "We need help." Keep working on what you can while you wait.
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 1: Introduce yourselves (7 min)
+
+Take turns telling your partner:
+
+1. Your name and your lab or group.
+2. What spatial data you work with, or plan to generate (platform, tissue).
+3. One thing you want to be able to do by the end of today.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 2: Check your session (3 min)
+
+The driver runs this in the RStudio console. When it prints the dimensions,
+raise the **green** sticky note.
+
+```{r, message=FALSE, warning=FALSE}
+library(SpatialExperiment)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m1_dlpfc_raw.rds"))
+dim(spe)
+```
+
+:::::::::::::::: solution
+
+You should see `33538 4992`: about 33,500 genes measured in 4,992 Visium
+spots. If you get an error instead, raise the red sticky note now so it gets
+fixed before the first lecture.
+
+:::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: keypoints
+
+- Driver types, navigator thinks ahead; swap at each module.
+- Green sticky = done, red sticky = stuck.
+- Every episode starts from a checkpoint in `WS_DATA`, so you can always catch up.
+
+::::::::::::::::::::::::::::::::::::::::::::::::

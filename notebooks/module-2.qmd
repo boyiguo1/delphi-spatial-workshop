@@ -9,7 +9,21 @@ Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
 Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
 ## 2.1 Spot-level Quality Control: Global Outliers
 
+Not every spot on a Visium slide gives a trustworthy measurement. Tissue can
+be torn, folded or poorly permeabilized; bubbles can form under the section;
+and damaged cells lose their cytoplasmic RNA. Spots affected by these
+problems have too little or the wrong kind of RNA, and if we keep them they
+show up later as spurious clusters or noisy gene patterns. Quality control
+(QC) finds these spots and removes them before any analysis.
+
+The approach borrows directly from scRNA-seq: compute a few summary metrics
+per observation and flag the outliers. Spatial data add one extra and very
+useful check. Every spot has a location, so we can *see* where the flagged
+spots are and ask whether they look like damage or like anatomy.
+
 ### Setup
+
+We start from the raw DLPFC object you met in Module 1.
 
 ```{r}
 library(SpatialExperiment)
@@ -27,6 +41,11 @@ spe <- spe[, spe$in_tissue == 1]
 dim(spe)
 ```
 
+Spots outside the tissue (`in_tissue == 0`) only capture ambient RNA that
+has diffused across the slide, so we drop them first. Space Ranger's
+`filtered` matrix already does this. Our object contains every spot, so we
+do it ourselves.
+
 ### QC metrics
 
 We use the same three metrics as in scRNA-seq, computed per spot:
@@ -35,6 +54,17 @@ We use the same three metrics as in scRNA-seq, computed per spot:
 - **Detected genes** (`detected`): number of genes with count > 0.
 - **Mitochondrial proportion** (`subset.proportion.mito`): fraction of UMIs
   from mitochondrial genes.
+
+Each metric points to a different problem. A spot with a **low library
+size** or **few detected genes** captured little RNA, for example because it
+sits on damaged or thin tissue, on a bubble, or at the edge of the section.
+A **high mitochondrial proportion** is a sign of stressed or broken cells:
+cytoplasmic mRNA leaks out, while transcripts protected inside mitochondria
+remain, so their share goes up ([Ilicic et al., 2016][ilicic]).
+
+`quickRnaQc.se()` from `scrapper` computes all three metrics and adds them
+as columns of `colData`. We pass it the mitochondrial genes, which in human
+data have names that start with `MT-`.
 
 ```{r}
 is_mito <- grepl("(^MT-)|(^mt-)", rowData(spe)$gene_name)
@@ -53,9 +83,25 @@ hist(spe$cell_count, xlab = "no. cells", main = "No. cells per spot")
 par(mfrow = c(1, 1))
 ```
 
+The histograms rarely show a clean split between "good" and "bad" spots.
+Instead, look for long tails: a cluster of spots with very low counts or
+very high mitochondrial proportions. The fourth panel, `cell_count`, is
+Visium-specific. It comes from segmenting nuclei in the H&E image and
+reminds us that one spot can contain anywhere from zero to a dozen or so
+cells. We come back to it in Challenge 2.
+
 ### Global thresholds
 
 A **global** threshold applies the same cut-off to every spot on the slide.
+We look at the histograms, choose a value in the low tail (or high tail for
+mitochondrial proportion), and flag every spot beyond it. The values below
+follow the OSTA chapter on [quality control][osta-qc], which calls them
+"somewhat arbitrary". They are specific to this dataset. They depend on tissue type,
+sequencing depth and protocol, so you will need to choose your own for new
+data. Data-driven alternatives, such as flagging spots more than three median
+absolute deviations (MADs) from the median ([Amezquita et al., 2020][osca]),
+replace the fixed number but make the same assumption: the same cut-off fits
+every spot.
 
 ```{r}
 spe$qc_lib_size  <- spe$sum < 600
@@ -66,7 +112,14 @@ qc <- grep("^qc", names(colData(spe)))
 sapply(colData(spe)[qc], table)
 ```
 
-Always check **where** the flagged spots are:
+Each `qc_` column is `TRUE` for a flagged spot. The `sapply()` call counts
+how many spots each criterion flags.
+
+In scRNA-seq we would stop here and filter. In spatial data, first check
+**where** the flagged spots are. Neighboring spots usually belong to the
+same tissue region, so QC metrics have spatial structure. Technical
+problems tend to appear as scattered spots or at the tissue edge or a tear.
+Biology appears as coherent regions.
 
 ```{r}
 p1 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_lib_size") +
@@ -108,8 +161,30 @@ with few cells?
 
 ```
 
+### Putting it together
+
+Low-quality spots are the ones that captured too little RNA or show signs of
+damaged cells. Three per-spot metrics capture this, and global thresholds on
+them give a first set of flags. Those flags are only a proposal. Because
+spots have positions, you can and should check whether the flags follow
+artifacts or follow anatomy. Challenge 1 shows how easily a threshold set
+from a histogram ends up removing a cortical layer. The next episode
+introduces a QC approach that avoids this by comparing each spot only with
+its neighbors.
+
+[ilicic]: https://doi.org/10.1186/s13059-016-0888-1
+[osta-qc]: https://www.bioconductor.org/books/release/OSTA/pages/seq-quality-control.html
+[osca]: https://doi.org/10.1038/s41592-019-0654-x
+
 
 ## 2.2 Spot-level Quality Control: Local Outliers
+
+In 2.1, global thresholds had a weakness: one cut-off for the whole slide
+treats a naturally low-count region, like white matter, the same as damaged
+tissue. A spot can also look fine against the global distribution while
+being clearly worse than the spots right around it, for example on a small
+tear inside a high-count layer. Both problems have the same fix: judge each
+spot against its **neighbors**, not against the whole slide.
 
 ### Setup
 
@@ -132,10 +207,28 @@ spe <- quickRnaQc.se(spe, subsets = list(mito = is_mito))
 
 ### Compare each spot with its neighbors
 
-[`SpotSweeper`][spotsweeper] compares each spot's QC metric with those of its
-*k* nearest neighbors on the array. It flags spots that are extreme
+[`SpotSweeper`][spotsweeper] ([Totty et al., 2025][totty]) compares each
+spot's QC metric with those of its *k* nearest neighbors on the array. It flags spots that are extreme
 **relative to their local neighborhood**. This makes it robust to the
 layer-to-layer differences we saw in 2.1.
+
+For each spot and each metric, `localOutliers()` finds the spot's nearest
+neighbors, computes a z-score of the spot's value relative to those
+neighbors, and flags the spot if the score is extreme. By default it uses
+36 neighbors, which on the Visium hexagonal grid is every spot within three
+rings of the center spot. The [OSTA quality control chapter][osta-qc]
+suggests 48 for square grids such as Visium HD. Two arguments
+matter:
+
+- `direction` says which side is bad: *low* library size and detected genes,
+  but *high* mitochondrial proportion.
+- `log = TRUE` computes the score on the log scale. Count metrics are
+  strongly right-skewed, and the log puts them on a scale where differences
+  between neighbors are comparable. Mitochondrial proportion is already
+  between 0 and 1, so we leave it unlogged.
+
+Each call adds columns to `colData`: the log-transformed metric (`_log`),
+the local z-score (`_z`) and the flag (`_outliers`).
 
 ```{r}
 spe <- localOutliers(spe, metric = "sum", direction = "lower", log = TRUE)
@@ -153,10 +246,18 @@ plotObsQC(spe, plot_type = "spot", in_tissue = "in_tissue",
     annotate = "sum_outliers", point_size = 0.2) + ggtitle("Local outliers (library size)")
 ```
 
+The left map shows log library size, with its layered structure. The right
+map shows the local outliers. They are scattered through the tissue rather
+than lined up along a layer, which is what we want from a QC flag.
+
 ### Combine and filter
 
+The two approaches catch different problems, so we use both. A spot is
+discarded if it fails **any** global or **any** local criterion (the `|`
+operator is "or").
+
 ```{r}
-# global thresholds (from 2.1; mito threshold slightly relaxed)
+# global thresholds (from 2.1; mito threshold slightly stricter, as in OSTA)
 spe$qc_lib_size <- spe$sum < 600
 spe$qc_detected <- spe$detected < 400
 spe$qc_mito     <- spe$subset.proportion.mito > 0.28
@@ -172,19 +273,10 @@ plotObsQC(spe, plot_type = "spot", annotate = "global_outliers") +
     plotObsQC(spe, plot_type = "spot", annotate = "local_outliers")
 ```
 
-```{r}
-spe$discard <- spe$global_outliers | spe$local_outliers
-spe <- spe[, !spe$discard]
-spe <- spe[rowSums(counts(spe)) > 0, ]   # drop genes with all-zero counts
-dim(spe)
-```
-
 ### Challenge 1: Global vs. local (7 min)
 
 1. How many spots are flagged by **both** global and local criteria? Use
-   `table(spe$global_outliers, spe$local_outliers)` *before* filtering. If
-   you already filtered, reload `m1_dlpfc_raw.rds` and re-run the code
-   above up to the `rbind()` line.
+   `table()` on `spe$global_outliers` and `spe$local_outliers`.
 2. Look at the two maps. Which kind of problem does each approach catch best?
 
 ```{r}
@@ -192,12 +284,54 @@ dim(spe)
 
 ```
 
+Now remove the flagged spots.
+
+```{r}
+spe$discard <- spe$global_outliers | spe$local_outliers
+spe <- spe[, !spe$discard]
+spe <- spe[rowSums(counts(spe)) > 0, ]   # drop genes with all-zero counts
+dim(spe)
+```
+
+After removing spots, some genes have no counts left anywhere, so we drop
+those too. They add nothing to the analysis and can cause errors in later
+steps.
+
+Compare the dimensions with the object before filtering. Only a small
+fraction of spots is removed. This is deliberate. Every removed spot leaves
+a hole in the grid, and the methods in the rest of this module (spatial
+domains, spatially variable genes) rely on neighboring spots. In spatial
+data we filter lightly and remove only spots that are clearly bad.
+
+### Putting it together
+
+Local outlier detection finds spots that are bad compared with their
+neighbors, which global thresholds miss, and it does not penalize regions
+that are naturally low in counts. Global thresholds still catch spots that
+are bad by any standard. Taking the union of both sets of flags, and then
+removing those spots and any genes left with no counts, gives a cleaned
+object for normalization in the next episode.
+
 [spotsweeper]: https://bioconductor.org/packages/SpotSweeper
+[totty]: https://doi.org/10.1038/s41592-025-02713-3
+[osta-qc]: https://www.bioconductor.org/books/release/OSTA/pages/seq-quality-control.html
 
 
 ## 2.3 Normalization, Feature Selection and PCA
 
+After QC, the counts are clean but not yet ready to compare. Two problems
+remain. First, spots differ in how many reads they produced for technical
+reasons, such as capture efficiency and sequencing depth, so raw counts are
+not comparable between spots. Second, there are more than 30,000 genes, most
+of which carry little information and a lot of noise. This episode follows
+the standard scRNA-seq recipe to deal with both: **normalize**, **select
+informative genes**, and **reduce** them to a handful of principal
+components that later steps can use.
+
 ### Setup: load the post-QC checkpoint
+
+This checkpoint is the filtered object from the end of 2.2, so everyone
+starts from the same place.
 
 ```{r}
 library(SpatialExperiment)
@@ -205,6 +339,7 @@ library(ggspavis)
 library(ggplot2)
 library(patchwork)
 library(scrapper)
+library(nnSVG)
 
 set.seed(100)
 ws_data <- Sys.getenv("WS_DATA")
@@ -216,7 +351,8 @@ dim(spe)
 
 We use **library size normalization**: divide each spot's counts by a size
 factor proportional to its total counts, then take `log2(x + 1)`. This is the
-same approach as in scRNA-seq.
+same approach as in scRNA-seq ([Lun et al., 2016][lun]). The OSTA chapter on
+[normalization][osta-norm] discusses the alternatives.
 
 ```{r}
 spe <- normalizeRnaCounts.se(spe)
@@ -224,17 +360,34 @@ summary(sizeFactors(spe))
 assayNames(spe)
 ```
 
+The size factors are scaled so their average is about 1. A spot with a size
+factor of 2 had roughly twice the typical library size, so its counts are
+halved. The result is stored in a new assay, `logcounts`, next to the raw
+`counts`. The log transform matters as much as the scaling: it stops a few
+highly expressed genes from dominating every distance between spots, and the
+`+ 1` avoids taking the log of zero.
+
 ### Size factors can carry biology
 
 In spatial data, library size is partly biological: denser or more active
 regions yield more counts. Library size normalization removes some of that
-signal. *Spatially aware* normalization methods exist, such as SpaNorm. In
+signal ([Bhuva et al., 2024][bhuva]). *Spatially aware* normalization
+methods exist, such as SpaNorm ([Salim et al., 2025][spanorm]). In
 practice, simple log-normalization is still a strong default for clustering.
 
 ### Highly variable genes
 
 Mitochondrial genes are often highly variable for technical reasons, so we
 remove them first. Then we keep the top 10% of genes by biological variance.
+
+Why select genes at all? Most genes are either barely expressed or vary
+between spots only because of sampling noise. Including them adds noise to
+PCA without adding signal. `chooseRnaHvgs.se()` computes the mean and
+variance of each gene's log-expression and fits a trend through the
+variances as a function of the mean. The trend stands in for technical
+variation. The part of a gene's variance **above** the trend is treated as
+biological, and genes are ranked by it. This is the approach described by
+[Lun et al. (2016)][lun].
 
 ```{r}
 mt <- grepl("^MT-", rowData(spe)$gene_name, ignore.case = TRUE)
@@ -254,9 +407,97 @@ sel <- rownames(spe)[rd$hvg]
 length(sel)
 ```
 
-### PCA and UMAP
+In the plot, each point is a gene and the blue line is the fitted trend.
+HVGs are the genes that sit well above the line. Keeping the top 10% is a
+common convention, not a rule. OSTA also suggests a fixed number, such as
+1,000 or 2,000 genes, as an alternative. Results are usually robust to the exact
+number, as long as it is in the low thousands.
+
+### Spatially variable genes
+
+HVG selection never looks at the coordinates. If you shuffled the spots'
+positions at random, the HVG list would not change. **Spatially variable
+genes (SVGs)** are genes whose expression is organized in space: a gradient,
+a layer, a hotspot or a boundary. They are a spatial alternative to HVGs for
+feature selection, and useful in their own right as markers of tissue
+structure and candidates for follow-up.
+
+| Approach | Question | Uses coordinates? | Needs labels? |
+|---|---|---|---|
+| **HVGs** | Which genes vary more than expected from technical noise? | No | No |
+| **SVGs** | Which genes have spatially structured expression? | **Yes** | No (label-free methods) |
+
+In a strongly structured tissue like the cortex, the two lists overlap a
+lot, because most variation follows the layers. They come apart in other
+cases. A cell type scattered evenly through the tissue makes its marker
+genes highly variable but not spatially patterned. A gene with a smooth,
+weak gradient can be spatially variable without ranking high on variance.
+
+[`nnSVG`][nnsvg] ([Weber et al., 2023][weber]) is a **label-free** SVG
+method: it works directly with the coordinates. For each gene, it models
+expression as a smooth spatial surface (a Gaussian process) plus independent
+noise, and asks how much better this fits than a model with noise only. The
+"nn" stands for *nearest neighbor*: an approximation that makes Gaussian
+processes practical for thousands of spots, though each gene still takes
+real computing time. To make it run in seconds here, we **subsample 100
+spots** and keep only genes with enough counts to show a pattern. Skip both
+shortcuts in a real analysis.
 
 ```{r}
+set.seed(123)
+sub <- spe[, sample(ncol(spe), 100)]
+sub <- filter_genes(sub,
+    filter_genes_ncounts = 10,   # at least 10 counts in
+    filter_genes_pcspots = 3)    # at least 3% of spots
+sub <- normalizeRnaCounts.se(sub)
+
+sub <- nnSVG(sub)
+
+res_nnSVG <- rowData(sub)
+table(res_nnSVG$padj <= 0.05)
+head(res_nnSVG[order(res_nnSVG$rank), c("gene_name", "LR_stat", "prop_sv", "padj")])
+```
+
+The output columns:
+
+- `LR_stat`: the likelihood ratio statistic comparing the spatial and
+  non-spatial models. Larger means stronger evidence for a spatial pattern,
+  and `rank` orders genes by it.
+- `prop_sv`: the proportion of the gene's variance explained by the spatial
+  component. This is an effect size: how much of the gene's variation is
+  spatial.
+- `padj`: the p-value adjusted for multiple testing.
+
+With only 100 spots, the ranking is noisy. A different random subsample will
+give a somewhat different top list. The strongest patterns, such as
+white-matter genes, should appear in most runs.
+
+### Which features go into PCA?
+
+Using the top SVGs instead of HVGs as input to PCA is a common choice for
+spatial clustering, and the [OSTA chapter on feature
+selection][osta-svg] discusses it. Here we keep the HVGs for the next steps:
+our `nnSVG` ranking comes from 100 spots and a filtered gene set, so it is
+too noisy to drive the analysis. Running `nnSVG` on all spots takes tens of
+minutes. For more SVG methods, see two recent benchmarks
+([Li et al., 2023][li-bench]; [Chen et al., 2024][chen-bench]).
+
+### PCA and UMAP
+
+Even after selecting HVGs, each spot is described by thousands of numbers.
+**PCA** finds the directions along which spots vary the most and summarizes
+each spot by its position along the top 50 of them. Clustering and spatial
+domain detection in the next episode work on these PCs, not on genes.
+**UMAP** squeezes the PCs further into two dimensions for plotting. Use it
+to look at the data, not to measure distances or define groups
+([McInnes et al., 2018][umap]). How much a UMAP can be trusted even for
+exploration is debated; see [Chari & Pachter (2023)][chari] for a critical
+view. Because UMAP
+involves random initialization, we set a seed in the same chunk, right before
+the call, so the result does not depend on what you ran earlier.
+
+```{r}
+set.seed(100)
 spe <- runPca.se(spe, features = sel, number = 50)
 colnames(reducedDim(spe, "PCA")) <- paste0("PC", seq_len(50))
 spe <- runUmap.se(spe, reddim.type = "PCA")
@@ -273,8 +514,60 @@ either PC look like the cortical layers?
 
 ```
 
+### Challenge 2: HVGs vs. SVGs (5 min)
+
+1. What fraction of the significant `nnSVG` genes (`padj <= 0.05`) are also
+   HVGs (`sel`)?
+2. Plot the `logcounts` of the top 3 `nnSVG` genes (by `rank`) in space with
+   `plotCoords()`. Are any of them known DLPFC markers (e.g. *MOBP*,
+   *SNAP25*)?
+
+```{r}
+# YOUR TURN
+
+```
+
+### Putting it together
+
+Library size normalization followed by a log transform makes spots with
+different total counts comparable. The callout above notes the caveat for
+spatial data: some differences in library size are biological. For
+dimensionality reduction we keep only genes with more variance than
+technical noise explains, after removing mitochondrial genes, and compress
+them into PCs. SVGs are the spatial counterpart of HVGs: `nnSVG` ranks genes
+by how much of their variation is spatially structured, without needing any
+labels, at the cost of computing time. Challenge 1 shows that, even though PCA never sees the
+coordinates, the top PCs already trace the tissue's structure.
+
+[lun]: https://doi.org/10.12688/f1000research.9501.2
+[osta-norm]: https://www.bioconductor.org/books/release/OSTA/pages/ind-normalization.html
+[bhuva]: https://doi.org/10.1186/s13059-024-03241-7
+[spanorm]: https://doi.org/10.1186/s13059-025-03565-y
+[umap]: https://doi.org/10.48550/arXiv.1802.03426
+[chari]: https://doi.org/10.1371/journal.pcbi.1011288
+[nnsvg]: https://bioconductor.org/packages/nnSVG
+[weber]: https://doi.org/10.1038/s41467-023-39748-z
+[osta-svg]: https://www.bioconductor.org/books/release/OSTA/pages/ind-feature-selection-testing.html
+[li-bench]: https://doi.org/10.1101/2023.12.02.569717
+[chen-bench]: https://doi.org/10.1186/s13059-023-03145-y
+
 
 ## 2.4 Spatial Domains and Marker Genes
+
+A **spatial domain** is a region of tissue whose spots share an expression
+profile, such as a cortical layer, a tumor region or a lymphoid follicle.
+Finding domains is often the first biological result from a Visium
+experiment, and the domains frame many downstream questions: which genes
+differ between regions, which cell types live where, and how regions change
+between conditions.
+
+In scRNA-seq, clustering groups cells into cell types. A Visium spot is a
+small mixture of cells, so clustering spots tends to group *regions* rather
+than cell types. Spatial data also give us something scRNA-seq does not:
+neighboring spots are likely to be in the same region. This episode compares
+a clustering method that uses this information with one that does not, and
+then finds the genes that define each domain and the genes whose
+expression follows the domains.
 
 ### Setup
 
@@ -286,6 +579,7 @@ library(patchwork)
 library(pheatmap)
 library(scrapper)
 library(BayesSpace)
+library(DESpace)
 
 set.seed(100)
 ws_data <- Sys.getenv("WS_DATA")
@@ -294,16 +588,37 @@ spe <- readRDS(file.path(ws_data, "m2_dlpfc_pca.rds"))  # normalized + PCA
 
 ### Spatially-aware clustering with BayesSpace
 
-[`BayesSpace`][bayesspace] clusters spots with a Bayesian model whose prior
-encourages **neighboring spots to share a label**. The result is smoother,
+[`BayesSpace`][bayesspace] ([Zhao et al., 2021][zhao]) clusters spots with a
+Bayesian model whose prior encourages **neighboring spots to share a
+label**. The result is smoother,
 more contiguous domains than you get from clustering on expression alone.
 
 ```{r}
+set.seed(100)
 .spe <- spatialPreprocess(spe, skip.PCA = TRUE)       # reuse our PCs
 .spe <- spatialCluster(.spe, nrep = 1000, burn.in = 100, q = 10, d = 20)
 spe$BayesSpace <- factor(.spe$spatial.cluster)
 table(spe$BayesSpace)
 ```
+
+The key arguments:
+
+- `skip.PCA = TRUE` tells BayesSpace to reuse the PCs from 2.3 instead of
+  computing its own.
+- `d = 20` uses the first 20 PCs.
+- `q = 10` is the number of domains. BayesSpace does not choose it for you.
+  We ask for a few more than the seven annotated regions (six layers plus
+  white matter), so that the method can split regions if the data support
+  it.
+- `nrep` and `burn.in` control the MCMC sampler: 1,000 iterations, of which
+  the first 100 are discarded. More iterations give more stable labels but
+  take longer. The BayesSpace defaults are 50,000 iterations with a burn-in
+  of 1,000, and the authors recommend at least 10,000. We follow the
+  [OSTA clustering chapter][osta-clust] and use 1,000 to save time. Use more
+  in a real analysis.
+
+BayesSpace works on a copy of the object (`.spe`). We copy only the labels
+back into `spe`.
 
 ```{r}
 plotCoords(spe, annotate = "ground_truth", pal = "libd_layer_colors") +
@@ -314,10 +629,69 @@ plotCoords(spe, annotate = "BayesSpace", pal = unname(pals::trubetskoy())) +
 table(spe$BayesSpace, spe$ground_truth, useNA = "ifany")
 ```
 
+Cluster numbers are arbitrary, so compare by shape, not by color. In the
+cross-tabulation, each row is a BayesSpace domain and each column a manually
+annotated layer. A domain that matches a layer well has most of its spots in
+one column. Expect some domains to split a layer and some to straddle the
+boundary between two. The manual annotation is itself a judgment call, so
+treat it as a reference, not as the truth.
+
+### An alternative: Banksy
+
+BayesSpace is one of many spatially-aware clustering methods, and they use
+space in different ways. BayesSpace puts space into the **labels**: its
+prior pushes neighboring spots towards the same domain. [`Banksy`][banksy]
+([Singhal et al., 2024][banksy-paper]) puts space into the **features**:
+each spot's expression is augmented with the average expression of its
+neighbors (and optionally a local gradient), and the result is clustered
+with an ordinary graph-based method such as Leiden. The parameter `lambda`
+sets how much weight the neighbors get:
+
+- small `lambda` (≈ 0.2): clusters follow **cell types**, refined by context;
+- large `lambda` (≈ 0.8): clusters follow **spatial domains**.
+
+Because Banksy needs no MCMC, it scales to hundreds of thousands of bins or
+cells. You will use it twice later on: on Visium HD bins in the 2.6 demo,
+and on Xenium cells in 3.3, where it is compared with non-spatial Leiden
+clustering. For Visium data like ours, run it with a large `lambda` to get
+domains. The [OSTA clustering chapter][osta-clust] shows both methods, and
+[Panwar et al. (2026)][panwar] review the assumptions behind 47 such methods
+(see Further reading below).
+
+### Challenge 1: Does spatial information help? (7 min)
+
+Cluster the same PCs **without** spatial information, using a shared
+nearest-neighbor graph and Leiden ([Traag et al., 2019][leiden]):
+
+```{r}
+set.seed(100)
+spe <- clusterGraph.se(spe, num.neighbors = 20, method = "leiden",
+    resolution = 0.5, reddim.type = "PCA", output.name = "Leiden")
+```
+
+Then plot `Leiden` next to `BayesSpace`. Which result looks more like the
+manually annotated layers, and why?
+
+```{r}
+# YOUR TURN
+
+```
+
 ### Marker genes
 
 `scoreMarkers.se()` compares each domain against all others and returns
 effect sizes (e.g. Cohen's *d*) for every gene.
+
+A domain is only useful if we can say what it is, and marker genes are how we
+do that. For each domain, every gene gets an effect size in each pairwise
+comparison with another domain. `cohens.d.min.rank` is the gene's best rank
+across those comparisons. Keeping genes with a min-rank of 2 or less means
+"among the top two genes that separate this domain from at least one other
+domain". This gives a short, informative list across all domains.
+
+The heatmap shows the average log-expression of those genes in each domain.
+`scale = "column"` standardizes each gene, so the colors show *where* a gene
+is relatively high, not how highly it is expressed overall.
 
 ```{r}
 mgs <- scoreMarkers.se(spe, groups = spe$BayesSpace)
@@ -334,90 +708,20 @@ colnames(mtx) <- rowData(pbs)$gene_name
 pheatmap(mtx, scale = "column")
 ```
 
-### Challenge 1: Does spatial information help? (7 min)
+### Genes that follow the domains: `DESpace`
 
-Cluster the same PCs **without** spatial information, using a shared
-nearest-neighbor graph and Leiden:
+Marker scoring asks "what makes *this* domain different from the others?".
+A related question is "which genes have expression that follows the domain
+structure at all?". These are spatially variable genes (SVGs), as in 2.3,
+but found with a **domain-based** method: instead of using the coordinates
+directly, it uses the spatial domains as a summary of space.
 
-```{r}
-spe <- clusterGraph.se(spe, num.neighbors = 20, method = "leiden",
-    resolution = 0.5, reddim.type = "PCA", output.name = "Leiden")
-```
-
-Then plot `Leiden` next to `BayesSpace`. Which result looks more like the
-manually annotated layers, and why?
-
-```{r}
-# YOUR TURN
-
-```
-
-### Challenge 2 (optional): Plot a marker
-
-Pick one gene from `colnames(mtx)` that the heatmap marks as specific to one
-domain, and plot its `logcounts` in space. Does it match the domain?
-
-```{r}
-# YOUR TURN
-
-```
-
-[bayesspace]: https://bioconductor.org/packages/BayesSpace
-
-
-## 2.5 Spatially Variable Genes
-
-### Setup
-
-```{r}
-library(SpatialExperiment)
-library(ggspavis)
-library(ggplot2)
-library(patchwork)
-library(scrapper)
-library(nnSVG)
-library(DESpace)
-
-set.seed(123)
-ws_data <- Sys.getenv("WS_DATA")
-spe <- readRDS(file.path(ws_data, "m2_dlpfc_cl.rds"))  # with BayesSpace domains
-```
-
-### Three ways to rank genes
-
-| Approach | Question | Uses coordinates? | Needs labels? |
-|---|---|---|---|
-| **HVGs** | Which genes vary more than expected by chance? | No | No |
-| **DEGs / markers** | Which genes differ between clusters? | No | Yes |
-| **SVGs** | Which genes have spatially structured expression? | **Yes** | `nnSVG`: no; `DESpace`: yes (domains) |
-
-### `nnSVG`: label-free SVGs
-
-[`nnSVG`][nnsvg] fits a Gaussian process for each gene and tests whether a
-spatial covariance term improves the fit. It is accurate but slow on large
-datasets. Here we **subsample 100 spots** and filter genes strictly, so it
-runs in seconds. Skip both shortcuts in a real analysis.
-
-```{r}
-sub <- spe[, sample(ncol(spe), 100)]
-sub <- filter_genes(sub,
-    filter_genes_ncounts = 10,   # at least 10 counts in
-    filter_genes_pcspots = 3)    # at least 3% of spots
-sub <- normalizeRnaCounts.se(sub)
-
-set.seed(123)
-sub <- nnSVG(sub)
-
-res_nnSVG <- rowData(sub)
-table(res_nnSVG$padj <= 0.05)
-head(res_nnSVG[order(res_nnSVG$rank), c("gene_name", "LR_stat", "prop_sv", "padj")])
-```
-
-### `DESpace`: SVGs using spatial domains
-
-[`DESpace`][despace] uses the spatial domains as a summary of space. It tests
-whether a gene's expression changes **across domains**. It is fast and works
-on all spots.
+[`DESpace`][despace] ([Cai et al., 2024][cai]) fits a count model (from
+`edgeR`) for each gene with the domain label as the explanatory variable,
+and tests whether the domains explain the gene's expression. A gene whose
+expression is flat across domains is not significant. A gene that is high in
+one domain and low elsewhere is. Unlike `nnSVG`, it is fast and works on all
+spots.
 
 ```{r}
 res <- svg_test(spe, cluster_col = "BayesSpace")
@@ -426,25 +730,77 @@ head(res_DESpace)
 table(res_DESpace$FDR <= 0.05)
 ```
 
-### Challenge 1: Plot the top SVGs (7 min)
+Results are sorted by significance, so the first rows are the top genes.
+Expect many more significant genes than `nnSVG` found in 2.3. `DESpace` uses
+all spots, and with thousands of spots even modest differences between
+domains are significant. Rank and effect size are more informative than the
+number of genes below an FDR cut-off.
 
-1. Take the top 3 genes from `nnSVG` (by `rank`) and the top 3 from
-   `DESpace` (first rows of `res_DESpace`). `DESpace` reports Ensembl
-   IDs in `gene_id`, so convert them to symbols.
-2. Plot each gene's `logcounts` in space with `plotCoords()`.
-3. Do both methods find layer-like patterns? Is any gene a known DLPFC
-   marker (e.g. *MOBP*, *SNAP25*)?
+The two tools complement each other. `scoreMarkers.se()` gives pairwise
+effect sizes, so it tells you **what each domain is**. `DESpace` gives one
+test per gene across all domains, so it tells you **which genes follow the
+domain structure**. The same test, extended to several samples, returns in
+4.3 to find genes whose spatial pattern changes between conditions.
+
+### Domain-based or label-free?
+
+A **domain-based** test such as `DESpace` is fast and easy to interpret
+("this gene is higher in layer 3"), but it is only as good as the domains.
+If the domains came from clustering the same data, genes that drove the
+clustering are bound to differ between domains, so the test partly confirms
+its own input. The same caveat applies to marker genes. Use it when you
+trust your domains, either from a manual annotation or from a clustering you
+have checked.
+
+A **label-free** test such as `nnSVG` (2.3) does not depend on a clustering
+choice and can find gradients or patterns *within* a domain, which a
+between-domain test cannot see. The cost is computing time.
+
+### Challenge 2: Plot the top domain-associated genes (3 min)
+
+Take the top 3 genes from `DESpace` (first rows of `res_DESpace`) and plot
+their `logcounts` in space. `DESpace` reports Ensembl IDs in `gene_id`, so
+convert them to symbols first. Do their patterns match the BayesSpace
+domains? Are any of them also among the top `nnSVG` genes from 2.3?
 
 ```{r}
 # YOUR TURN
 
 ```
 
-[nnsvg]: https://bioconductor.org/packages/nnSVG
+### Putting it together
+
+Spatial domains are found by clustering spots on their expression profiles.
+Standard graph-based clustering (Leiden) uses expression only and tends to
+give patchy labels. Spatially-aware methods such as BayesSpace add a prior
+that neighboring spots share a label, which gives contiguous domains that
+match anatomy more closely. The trade-off is that a strong smoothing prior
+can erase small or thin structures. Marker genes, summarized in a heatmap
+and checked with spatial plots, turn numbered domains into regions you can
+name. `DESpace` turns the domains into a test for spatially variable genes:
+fast and interpretable, but only as good as the domains.
+
+### Further reading
+
+- [Panwar et al. (2026)][panwar], *Principles and assumptions underlying
+  domain detection in spatial transcriptomics* (*Nature Genetics*). A
+  review of 47 spatial-omics clustering methods: what each assumes about
+  tissue, which data types it suits, and a decision tree for choosing one.
+- The [OSTA clustering chapter][osta-clust], with worked examples of
+  spatially-aware clustering in Bioconductor.
+
+[bayesspace]: https://bioconductor.org/packages/BayesSpace
+[zhao]: https://doi.org/10.1038/s41587-021-00935-2
+[osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html
+[leiden]: https://doi.org/10.1038/s41598-019-41695-z
+[banksy]: https://bioconductor.org/packages/Banksy
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[panwar]: https://doi.org/10.1038/s41588-026-02812-7
 [despace]: https://bioconductor.org/packages/DESpace
+[cai]: https://doi.org/10.1093/bioinformatics/btae027
 
 
-## 2.6 Cell-type Deconvolution
+## 2.5 Cell-type Deconvolution
 
 ### Why deconvolve?
 
@@ -456,7 +812,17 @@ the same tissue.
 
 We use a human breast cancer Visium section with a matched Chromium
 scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
-**RCTD** ([`spacexr`][spacexr]).
+**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
+OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
+overview of 18 other methods.
+
+Deconvolution complements the spatial domains from 2.4. A domain tells you
+that a set of spots is similar. Deconvolution tells you what those spots are
+made of: for example, 60% tumor cells, 30% stroma and 10% T cells. To run it
+you need two inputs that share genes: the spot-level counts, and a
+single-cell reference whose cells are already labeled by cell type. The
+reference is the most important choice you make, because the method can
+only find cell types that are in it.
 
 ### Setup
 
@@ -474,10 +840,27 @@ table(sce$Annogrp)
 table(vis$anno)                                            # pathology annotation
 ```
 
+`sce` is the reference: one column per cell, with cell type labels in
+`Annogrp`. `vis` is the Visium section, with a pathologist's annotation of
+regions in `anno`. We use the annotation only to check the result at the
+end, not as input. Before running deconvolution, check that the reference
+labels cover the cell types you expect in the tissue.
+
 ### Running RCTD
 
 This is the code that produced the checkpoint. RCTD takes several minutes,
 so **don't run it now**. Load the saved weights below instead.
+
+RCTD first learns an average expression profile for each cell type from the
+reference. It then models each spot's counts as a weighted mix of those
+profiles, and estimates the weights. It also estimates a gene-specific
+*platform effect*, because the same gene is captured with different
+efficiency by Chromium and by Visium. `rctd_mode = "full"` allows any number
+of cell types per spot, which suits large Visium spots. The `doublet` mode
+allows at most two cell types per spot and the `multi` mode a small fixed
+number. These suit finer-resolution data, such as Visium HD bins.
+
+The raw weights are rescaled so that each spot's proportions sum to 1.
 
 ```{r}
 #| eval: false
@@ -498,7 +881,18 @@ round(head(ws_rctd), 2)
 colData(vis)[names(ws_rctd)] <- ws_rctd[colnames(vis), ]
 ```
 
+Each row of `ws_rctd` is a spot and each column a cell type. Adding the
+proportions as `colData` columns means we can plot them like any other spot
+annotation. The indexing `ws_rctd[colnames(vis), ]` makes sure the rows are
+matched to spots by barcode, not by position.
+
 ### Map the proportions
+
+One map per cell type shows where each one is estimated to be. The color
+scale is fixed from 0 to 1 in every panel, so the panels can be compared
+directly. Look for cell types that occupy plausible regions: tumor cells
+in compact nests, stroma between them, and immune cells concentrated in a
+few areas rather than spread evenly.
 
 ```{r}
 cts <- names(ws_rctd)
@@ -526,13 +920,56 @@ lapply(cts, \(ct) plotCoords(vis, annotate = ct, point_size = 0.3) + ggtitle(ct)
   condition, with the cell types you expect.
 - Coarse labels (e.g. "T cells", not 12 T cell subtypes) are estimated more
   reliably.
-- RCTD and CARD are two widely used methods. OSTA Chapter 13 compares them.
+- RCTD and CARD ([Ma & Zhou, 2022][card]) are two widely used methods. The
+  OSTA chapter on [deconvolution][osta-deconv] covers both.
+- No method wins everywhere. Independent benchmarks rank RCTD,
+  cell2location and CARD among the best, but performance drops for very
+  abundant or very rare cell types. See **Further reading** below before
+  choosing a method for your own data.
+
+### Putting it together
+
+A Visium spot is a mixture of several cells, and reference-based
+deconvolution estimates how much of each cell type it contains. To run it you
+need an annotated single-cell reference from the same tissue that contains
+the cell types you expect. A method such as RCTD then models each spot as a
+mix of the reference profiles. The output is a table of proportions that
+you can map, summarize by region, and check against histology. Challenge 1
+shows that the proportions are more informative than a single "winning"
+label per spot.
+
+### Further reading
+
+The OSTA chapter on [deconvolution][osta-deconv] is the starting point: it
+runs RCTD and CARD on this dataset, groups 18 methods by algorithm
+(probabilistic, NMF-based, graph-based, optimal transport, deep learning),
+and points to three independent comparisons of methods:
+
+- **Benchmark:** [Li et al. (2023)][li-bench], *Nature Communications*.
+  18 methods, 50 real and simulated datasets. CARD, cell2location and
+  Tangram performed best, and the paper gives a decision tree for choosing
+  a method.
+- **Benchmark:** [Sang-aram et al. (2024)][spotless], *eLife*
+  ("Spotless"). 11 methods on 63 synthetic, 3 gold-standard and 2 real
+  datasets. cell2location and RCTD performed best, but a simple regression
+  model beat almost half of the dedicated methods, and all methods
+  struggled when cell types were very abundant or very rare. The Nextflow
+  pipeline lets you benchmark methods on your own data.
+- **Review:** [Gaspard-Boulinc et al. (2025)][gaspard], *Nature Reviews
+  Genetics*. Compares the capabilities of current methods, with a
+  continuously updated interactive table to help with method selection.
 
 [janesick]: https://doi.org/10.1038/s41467-023-43458-x
 [spacexr]: https://bioconductor.org/packages/spacexr
+[cable]: https://doi.org/10.1038/s41587-021-00830-w
+[card]: https://doi.org/10.1038/s41587-022-01273-7
+[osta-deconv]: https://www.bioconductor.org/books/release/OSTA/pages/seq-deconvolution.html
+[li-bench]: https://doi.org/10.1038/s41467-023-37168-7
+[spotless]: https://doi.org/10.7554/eLife.88431
+[gaspard]: https://doi.org/10.1038/s41576-025-00845-y
 
 
-## 2.7 Visium HD (Instructor Demo)
+## 2.6 Visium HD (Instructor Demo)
 
 ### Watch, don't type
 
@@ -542,8 +979,12 @@ The code is here so you can run it after the workshop.
 
 ### From spots to bins
 
-Visium HD captures RNA on a continuous grid of **2 × 2 µm** squares. Space
-Ranger also aggregates these into **8 µm** and **16 µm** bins. Newer versions
+Standard Visium has one hard limit: a 55 µm spot always mixes cells, and
+spots are 100 µm apart, so most of the tissue falls between spots and is
+never measured. Visium HD keeps the whole-transcriptome, sequencing-based
+approach but removes the gaps and shrinks the capture unit. Visium HD captures RNA on a continuous grid of **2 × 2 µm** squares. Space
+Ranger also aggregates these into **8 µm** and **16 µm** bins
+([de Oliveira et al., 2025][oliveira]). Newer versions
 can also assign the 2 µm squares to **segmented cells** from the H&E image.
 
 | Bin size | Pros | Cons |
@@ -553,11 +994,37 @@ can also assign the 2 µm squares to **segmented cells** from the H&E image.
 | 16 µm | More counts per bin, manageable size | Mixtures of a few cells (like small Visium spots) |
 | Segmented | Single cells | Depends on segmentation quality |
 
+Choosing a bin size is a trade-off between resolution and counts per
+observation. Smaller bins are closer to single cells but contain fewer
+UMIs, so each one is noisier. There are also many more of them: one capture
+area holds millions of 2 µm squares and well over a hundred thousand 16 µm
+bins.
+
+A practical way to choose:
+
+- For **tissue regions and domains**, start with **16 µm**. Bins have enough
+  counts for the Visium workflow, and the data fit in memory.
+- For **cell-type mapping**, use **8 µm**, usually with deconvolution, since
+  bins still split and merge cells.
+- For **single-cell analysis**, use segmented cells if the H&E image is
+  good enough to segment nuclei reliably.
+
+It is common to start coarse to get an overview, then move to a finer bin
+size for the questions that need it. These are rules of thumb, not fixed
+recommendations. OSTA's Visium HD workflows use 16 µm bins for clustering
+and 8 µm bins for deconvolution.
+
 ### Demo: human colon, 16 µm bins, one region
 
 The dataset is a human colorectal cancer section ([de Oliveira et al.,
 2025][oliveira]). The checkpoint holds the 16 µm bins of one zoomed region
-(the same region as OSTA Chapter 16), after removing bins with ≤ 400 UMIs.
+(the same region as the [OSTA Visium HD (bin) workflow][osta-hdbin]),
+after removing bins with ≤ 400 UMIs.
+
+We use 16 µm bins and one region to keep the demo fast. As you watch, notice
+that each step is one you already ran on standard Visium. The first plot
+draws bins as squares (`point_shape = 22`) on the H&E image, colored by
+library size.
 
 ```{r}
 library(SpatialExperiment)
@@ -576,7 +1043,10 @@ plotVisium(vhd, annotate = "libsize", zoom = TRUE, point_shape = 22,
     point_size = 1.3)
 ```
 
-**Local QC**, as in episode 2.2:
+**Local QC**, as in episode 2.2. Bins with low counts were already removed
+when the checkpoint was made, so here we only look for bins that are bad
+compared with their neighbors. In this object the row names are gene
+symbols, so we find mitochondrial genes from `rownames()`.
 
 ```{r}
 mt <- grepl("^MT-", rownames(vhd))
@@ -593,6 +1063,18 @@ vhd <- vhd[, !vhd$discard]
 **Normalize, select HVGs, and cluster with Banksy.** Banksy augments each
 bin's expression with its neighbors' expression (`lambda` controls how much),
 then clusters as usual.
+
+Banksy uses space differently from BayesSpace in 2.4. BayesSpace smooths the
+*labels* with a prior during clustering. Banksy changes the *input*: each
+bin's features are its own expression plus the average expression of its
+`k_geom` nearest neighbors, weighted by `lambda`. With a small `lambda`
+(0.2, as here) clusters follow cell-type composition. With a large `lambda`
+(around 0.8) they follow broader tissue domains. These are the values the
+Banksy authors recommend for high-resolution platforms
+([Singhal et al., 2024][banksy-paper]; [parameter guide][banksy-params]).
+After that, Banksy uses
+ordinary PCA and graph clustering, which scale well to the large number of
+bins in HD data.
 
 ```{r}
 vhd <- normalizeRnaCounts.se(vhd)
@@ -623,4 +1105,21 @@ mgs <- scoreMarkers.se(vhd, groups = vhd$Banksy)
 lapply(mgs, \(df) head(rownames(df), 3))
 ```
 
+As in 2.4, the top markers for each cluster turn cluster numbers into
+recognizable tissue compartments, such as epithelium, smooth muscle,
+immune cells and tumor.
+
+### Putting it together
+
+Moving from a 55 µm spot to a 2 µm grid removes the gaps between spots and
+lets you choose the resolution after the experiment. The bin size is a
+trade-off: smaller bins are closer to cells but sparser and much larger to
+store. Larger bins behave like small Visium spots. Once you have chosen a
+bin size, the workflow from this module carries over almost unchanged:
+local QC, normalization, HVGs and spatially-aware clustering.
+
 [oliveira]: https://doi.org/10.1038/s41588-025-02193-3
+[osta-hdbin]: https://www.bioconductor.org/books/release/OSTA/pages/seq-workflow-visium-hd-bin.html
+[osta-hdseg]: https://www.bioconductor.org/books/release/OSTA/pages/seq-workflow-visium-hd-seg.html
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[banksy-params]: https://prabhakarlab.github.io/Banksy/articles/parameter-selection.html

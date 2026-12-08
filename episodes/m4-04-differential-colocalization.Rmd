@@ -1,0 +1,209 @@
+---
+title: '4.4 Differential Colocalization'
+teaching: 8
+exercises: 7
+---
+
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
+:::::::::::::::::::::::::::::::::::::: questions
+
+- Do two cell types sit closer together in disease than in health?
+- How do I test colocalization across many images and patients?
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: objectives
+
+- Compute pairwise colocalization per image with `spicyR`.
+- Test for colocalization differences between conditions.
+- Interpret a colocalization heatmap and boxplot.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+## From one image to a cohort
+
+Episodes 3.6 and 4.2 measured colocalization within **one** sample. With a
+cohort, we want to know whether colocalization **differs between
+conditions**. As in 4.3, the inference must respect the hierarchy:
+cells are nested in images, and images are nested in patients.
+
+Pooling all cells from all images would let a single large image, or a
+patient with many images, dominate the result. It would also treat
+differences between patients as differences between conditions, the same
+pseudo-replication problem as in 4.3. The fix is the same too: summarize
+each image first, then compare conditions using those summaries.
+
+[`spicyR`][spicyr] ([Canete et al., 2022][canete]) computes a
+*K*-function-based colocalization statistic for every pair of cell types in
+every image. It then tests for condition
+differences with (mixed) linear models, weighting images by their
+reliability.
+
+For one image and one pair of cell types (A → B), the statistic asks whether
+there are more B cells near A cells than random placement would give,
+averaged over a range of distances. A positive value means A and B are
+colocalized, and a negative value means they avoid each other. Each image
+then contributes one number per pair. Images with few cells of either type
+give noisy numbers, so they get less weight in the model. When you tell
+`spicy()` which patient each image came from (its `subject` argument), it
+adds a random effect per patient, so that images from the same patient are
+not counted as independent. Without `subject`, every image is treated as
+an independent sample, which is pseudo-replication again.
+
+## Data
+
+Imaging mass cytometry (IMC) of human pancreas from donors who are
+non-diabetic, at type 1 diabetes onset, or with long-duration disease
+([Damond et al., 2019][damond]). Six patients, many images each. This
+episode follows the OSTA chapter on
+[differential colocalization][osta-dcoloc].
+
+IMC measures proteins, not RNA, with metal-tagged antibodies. We use it here
+because colocalization methods only need cell positions and cell type
+labels. They work the same way on Xenium, CosMx, IMC or any other platform
+that gives you labeled cells.
+
+```{r, message=FALSE, warning=FALSE}
+library(SpatialExperiment)
+library(spicyR)
+library(ggplot2)
+
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m4_damond.rds"))
+spe
+
+stages <- c("Non-diabetic", "Onset", "Long-duration")
+spe$patient_stage <- factor(spe$patient_stage, stages)
+spe$cell_type <- factor(spe$cell_type)
+table(spe$patient_id, spe$patient_stage)
+length(unique(spe$image_name))
+```
+
+The table shows the hierarchy: two patients per stage, each contributing
+images. Setting the factor levels puts `Non-diabetic` first, which makes it
+the baseline that the other stages are compared with.
+
+## Test
+
+To save time, we drop a few abundant cell types. The number of pairs grows
+with the square of the number of cell types, and abundant types make each
+image's computation slower.
+
+`subject = "patient_id"` tells `spicy()` which images belong to the same
+patient, so patients, not images, are the units of the test. (The OSTA
+chapter's version of this call leaves `subject` out.) `window = "square"`
+tells `spicy()` that each image is a square region of interest. It needs the observation window to correct for edge effects, as in
+4.2.
+
+```{r}
+ids <- setdiff(levels(spe$cell_type),
+    c("endothelial", "alpha", "acinar", "ductal", "unknown"))
+.spe <- spe[, spe$cell_type %in% ids]
+set.seed(1)
+
+res <- spicy(
+    cells = .spe,
+    condition = "patient_stage",
+    imageID = "image_name",
+    cellType = "cell_type",
+    subject = "patient_id",
+    window = "square",
+    cores = 4)
+
+head(topPairs(res))
+signifPlot(res)
+```
+
+`topPairs()` lists the cell type pairs with the strongest evidence for a
+change between stages, with the estimated change and its p-value.
+`signifPlot()` shows every pair at once as a heatmap of the direction and
+significance of the change relative to the baseline stage. Check its legend
+for which way each color goes.
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 1: Cytotoxic T cells and beta cells (7 min)
+
+Type 1 diabetes is an autoimmune attack on insulin-producing **beta cells**.
+
+1. Is the pair `Tc` (cytotoxic T cells) → `beta` among the top pairs?
+2. Draw its per-image values by stage with `spicyBoxPlot()`.
+3. In which stage are Tc cells most colocalized with beta cells? Does that
+   make biological sense?
+
+:::::::::::::::: solution
+
+```{r}
+topPairs(res, n = 10)
+spicyBoxPlot(res, from = "Tc", to = "beta") + ylim(c(-50, 50))
+```
+
+Tc and beta cells are significantly more colocalized at **onset**, when the
+autoimmune attack on islets is active. In OSTA's example images, Tc cells
+even infiltrate islets at onset. In non-diabetic tissue, the two types are
+dispersed. The boxplot shows image-level values. The test accounts for
+images being nested in patients, so a handful of patients, not thousands of
+cells, set the strength of the evidence.
+
+:::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## Functional data analysis of spatial curves
+
+`spatialFDA` (episode 4.2) can also test whole *K* or *G* curves between
+conditions, using functional additive models (`crossSpatialInference()`).
+This shows *at which distances* colocalization changes
+([Emons et al., 2026][spatialfda]). See the OSTA chapter on
+[differential colocalization][osta-dcoloc].
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+To ask whether two cell types sit closer together in disease than in
+health, compute a colocalization statistic for each pair of cell types in
+each image, then compare those image-level values between conditions. This
+is what `spicyR` does, weighting images by how reliable their values are and
+modeling patients as random effects so that the hierarchy of cells within
+images within patients is respected. As in 4.3, the strength of the evidence
+comes from the number of patients, not the number of cells.
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## spicyR versions
+
+This episode describes `spicyR` as released with Bioconductor 3.23. Newer
+versions change the default statistic (`method = "cell"`): for each image,
+it compares the fraction of cells of one type that lie within 50 µm of a cell
+of the other type with its expectation under random labelling. Images are
+then combined within patients by a frailty GEE, with patients as the units.
+The design logic is the same, and `subject` is still how you tell the
+model which images belong together. Check `?spicy` for the version you have
+installed.
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: keypoints
+
+- Differential colocalization compares cell-type co-occurrence across
+  conditions.
+- `spicyR` summarizes each image with a *K*-function statistic and tests
+  conditions with patient-aware models.
+- Hierarchical designs (cells in images in patients) need sample-level
+  inference.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+[spicyr]: https://bioconductor.org/packages/spicyR
+[damond]: https://doi.org/10.1016/j.cmet.2018.11.014
+[canete]: https://doi.org/10.1093/bioinformatics/btac268
+[osta-dcoloc]: https://www.bioconductor.org/books/release/OSTA/pages/mult-diff-colocalization.html
+[spatialfda]: https://doi.org/10.64898/2026.04.13.718197

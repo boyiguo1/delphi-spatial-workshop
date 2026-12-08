@@ -9,6 +9,13 @@ Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
 Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
 ## 3.1 Imaging-based Platforms and Segmentation
 
+Module 2 worked with spots and bins, where the measurement unit is fixed by
+the slide. In this module, the unit is a **cell**, and cells are not given
+by the instrument. They are inferred from images. Before we analyze Xenium
+data, it helps to understand how that inference works, because its errors
+carry into every result in this module: QC, clusters, annotations and
+neighborhoods.
+
 ### From molecules to cells
 
 Imaging-based platforms detect individual RNA molecules *in situ*. To get a
@@ -16,23 +23,39 @@ cell-by-gene matrix, the instrument must decide **which cell each molecule
 belongs to**. This is cell segmentation.
 
 On **10x Genomics Xenium**, nuclei are first segmented from a DAPI stain.
-Each cell boundary is then taken from one of these sources, in order of
+Nuclei are the easiest structures to see, but most of a cell's RNA is in the
+cytoplasm, outside the nucleus. The hard part is finding where each cell
+ends. Each cell boundary is then taken from one of these sources, in order of
 priority:
 
 1. **Boundary stain**: cell-surface antibodies (e.g. E-cadherin, CD45).
 2. **Interior stain**: nuclear expansion to the edge of an 18S rRNA interior
    stain.
-3. **Nuclear expansion**: a fixed distance (5 µm since v2.0), or until it
-   meets another cell.
+3. **Nuclear expansion**: a fixed distance (5 µm since v2.0; 15 µm
+   before), or until it meets another cell.
 
-Other tools re-segment from images or transcripts, e.g. Cellpose (image),
-Baysor (image plus transcripts) and Proseg (transcripts).
+The OSTA chapter on [segmentation][osta-seg] describes these steps and the
+alternatives in more detail.
+
+The order reflects how much direct evidence each source gives. A boundary
+stain shows the membrane itself. An interior stain shows where the cytoplasm
+is. Nuclear expansion is a guess based on distance alone. In practice one
+dataset mixes all three, depending on how well each cell's stains worked.
+
+You are not limited to the vendor's segmentation. Other tools re-segment from images or transcripts, e.g. Cellpose (image;
+[Stringer et al., 2021][cellpose]), Baysor (transcripts, optionally with an
+image prior; [Petukhov et al., 2022][baysor]) and Proseg (transcripts;
+[Jones et al., 2025][proseg]).
 
 ### Spatial bleeding
 
 Segmentation is never perfect. Molecules from one cell get assigned to its
 neighbor, especially at cell edges and above or below in *z*, because a
-section is a slice through 3D tissue. Consequences:
+section is a slice through 3D tissue.
+
+Bleeding is not random noise. It follows the tissue's layout: a cell picks up
+RNA from whatever cell types surround it. This makes it easy to mistake for
+biology, because biology also follows the tissue's layout. Consequences:
 
 - **"Impossible" co-expression**: e.g. T-cell markers in tumor cells next to
   T cells.
@@ -40,16 +63,24 @@ section is a slice through 3D tissue. Consequences:
   near tumor may simply be tumor RNA that bled into them.
 - Even perfect 2D segmentation would not remove overlap along *z*.
 
-Post-hoc correction methods exist (e.g. cellAdmix, SPLIT, FastReseg), but the
-main lesson is to **interpret neighbor-driven signals carefully**.
+Post-hoc correction methods exist, e.g. cellAdmix
+([Mitchel et al., 2026][celladmix]), SPLIT ([Bilous et al., 2025][split]) and
+FastReseg ([Wu et al., 2024][fastreseg]). The main lesson is still to
+**interpret neighbor-driven signals carefully**.
 
 ### Targeted panels
 
+The second big difference from Visium is that only a chosen set of genes is
+measured. The panel is designed before the experiment, often for a specific
+tissue or question, and that choice shapes the analysis.
+
 - You measure only the panel's genes (hundreds to a few thousand). Normalize
   with care, because a few highly expressed panel genes can dominate library
-  size.
+  size, and library size can reflect cell type
+  ([Atta et al., 2024][atta]; [Bhuva et al., 2024][bhuva]).
 - Standard HVG selection matters less, because every gene was chosen to be
-  informative. OSTA runs PCA on all panel genes.
+  informative. OSTA runs PCA on all panel genes (see
+  [intermediate processing][osta-imgproc]).
 - Annotation depends on whether the panel contains markers for each cell type
   you care about.
 
@@ -70,10 +101,44 @@ and one way to tell them apart.
 
 ```
 
+### Putting it together
+
+Imaging-based platforms detect individual molecules and then assign them to
+cells by segmenting the images, starting from nuclei and expanding outwards
+using membrane stains, interior stains or a fixed distance. Every
+segmentation is imperfect. Molecules from neighboring cells bleed into each
+other, in the plane and along *z*. Bleeding produces co-expression that
+looks biological and can bias differential expression between cells in
+different neighborhoods. Combined with a targeted panel, this means the
+analysis steps you know from scRNA-seq still apply, but each needs a little
+extra care. The next episodes go through them in turn.
+
+[osta-seg]: https://www.bioconductor.org/books/release/OSTA/pages/img-segmentation.html
+[cellpose]: https://doi.org/10.1038/s41592-020-01018-x
+[baysor]: https://doi.org/10.1038/s41587-021-01044-w
+[proseg]: https://doi.org/10.1038/s41592-025-02697-0
+[celladmix]: https://doi.org/10.1038/s41588-025-02497-4
+[split]: https://doi.org/10.1101/2025.04.23.649965
+[fastreseg]: https://doi.org/10.1101/2024.12.05.627051
+[atta]: https://doi.org/10.1186/s13059-024-03303-w
+[bhuva]: https://doi.org/10.1186/s13059-024-03241-7
+[osta-imgproc]: https://www.bioconductor.org/books/release/OSTA/pages/img-intermediate-processing.html
+
 
 ## 3.2 Cell-level Quality Control
 
+QC for imaging data asks the same question as in Module 2: which
+observations should we not trust? The answer looks different, because the
+failure modes are different. A Xenium "cell" can be bad because the
+segmentation drew it badly, for example a polygon stretched over empty space,
+or because the tissue there was poorly preserved. The usual mitochondrial
+metric is also often unavailable, because many targeted panels contain no
+mitochondrial genes. Instead, Xenium gives us two things Visium does not:
+the **area** of each cell and **negative-control** counts.
+
 ### Setup
+
+We start again from the raw Xenium object from 1.4.
 
 ```{r}
 library(SpatialExperiment)
@@ -99,6 +164,12 @@ summary(xen$total_counts)
 summary(xen$cell_area)
 ```
 
+`total_counts` comes from Xenium Onboard Analysis. `sum` is the same idea
+computed from the matrix in R, so the two should be close. Look at the
+range of `cell_area`. Cells vary several-fold in size, partly through
+biology (a large tumor cell versus a small lymphocyte) and partly through
+segmentation.
+
 Bigger cells contain more molecules, so raw counts mix cell size with
 quality:
 
@@ -111,11 +182,28 @@ ggplot(df, aes(cell_area, total_counts)) +
     theme_minimal() + theme(aspect.ratio = 1)
 ```
 
+The plot shows a clear positive relationship on the log-log scale. A small
+cell with few molecules may be perfectly healthy, and a global threshold on
+`total_counts` would remove small cell types first. Dividing counts by area
+gives a **transcript density**. That removes most of the size effect and
+leaves what we care about: whether a cell holds as much RNA as we would
+expect for its size.
+
 ### Flag low-quality cells
 
 We flag cells whose **counts per µm²** are more than 3 MADs below the median,
 on the log scale. We also flag any cell with negative-control probe or
 codeword counts.
+
+This is the rule used in the OSTA chapter on
+[quality control][osta-imgqc]. The MAD (median absolute deviation) is a
+robust measure of spread, so the threshold adapts to the dataset instead of
+being a fixed number ([Amezquita et al., 2020][osca]). We work on
+the log scale because densities are skewed. Cells with unusually *low*
+density are typically segmentation errors that cover empty space, or cells
+in poorly preserved tissue. The control rule is stricter: a negative-control
+probe targets no real gene, so any count on it is background. We flag cells
+with even one such count.
 
 ```{r}
 nc <- xen$total_counts / xen$cell_area
@@ -129,6 +217,10 @@ abline(v = log(th), col = "blue")
 ex <- ol | xen$control_probe_counts > 0 | xen$control_codeword_counts > 0
 mean(ex)   # fraction of cells flagged
 ```
+
+In the histogram, the blue line is the threshold on transcript density.
+`ex` combines the three criteria with "or", so a cell is flagged if it fails
+any one of them.
 
 ### Challenge 1: Where are the bad cells? (6 min)
 
@@ -155,10 +247,32 @@ checkpoint `m3_xenium_qc.rds`, which we load in the next episode.
 ### CosMx and morphology-aware QC
 
 For CosMx, the `SpaceTrooper` package adds field-of-view (FOV) border effects,
-cell shape metrics and a combined QC score. See OSTA Chapter 20.
+cell shape metrics and a combined QC score ([Banzi et al., 2025][spacetrooper]).
+See the [OSTA quality control chapter][osta-imgqc].
+
+### Putting it together
+
+Low-quality Xenium cells are those with too little RNA for their size or with
+background counts on negative-control probes. Raw counts are not a good
+measure on their own, because they mostly reflect cell size. Counts per µm²
+separate low quality from small cells. As with Visium, the flags are a
+proposal to check in space. Flagged cells along tissue edges or in sparse
+regions point to segmentation problems, while whole flagged regions suggest
+the threshold is too strict.
+
+[osta-imgqc]: https://www.bioconductor.org/books/release/OSTA/pages/img-quality-control.html
+[osca]: https://doi.org/10.1038/s41592-019-0654-x
+[spacetrooper]: https://doi.org/10.64898/2025.12.24.696336
 
 
 ## 3.3 Normalization and Clustering of Cells
+
+With clean cells in hand, the next step is to group them by type. This is
+closer to scRNA-seq than to Visium: each observation is one cell, so clusters
+can correspond to cell types, not tissue regions. Two things differ from a
+typical scRNA-seq analysis. There are far more cells, well over 100,000 in
+this section, so every step must scale. And we know where every cell is, so
+we can choose whether clustering should use that information.
 
 ### Setup
 
@@ -181,14 +295,30 @@ With a targeted panel, we use **all** panel genes for PCA. There is no HVG
 step.
 
 ```{r}
+set.seed(20000229)
 spe <- normalizeRnaCounts.se(spe)
 spe <- runPca.se(spe, features = rownames(spe), number = 20)
 reducedDimNames(spe) <- "PCA_tx"
 ```
 
+Normalization is the same library size normalization as in 2.3. HVG
+selection exists to throw out uninformative genes, but every gene on a
+targeted panel was chosen because it is informative, so we keep them all.
+With only a few hundred genes, 20 PCs capture most of the structure. We name
+the result `PCA_tx` (expression only) to keep it apart from the Banksy PCs
+later.
+
 ### Leiden clustering on expression
 
+This is the standard scRNA-seq approach. Build a graph that connects each
+cell to its most similar cells in PCA space, weight the edges by how many
+neighbors two cells share (`jaccard`), and find densely connected groups
+with the Leiden algorithm ([Traag et al., 2019][leiden]). `resolution` controls how many clusters you get:
+higher values give more, smaller clusters. Leiden never sees the
+coordinates.
+
 ```{r}
+set.seed(20000229)
 spe <- clusterGraph.se(spe,
     method = "leiden", resolution = 0.7,
     output.name = "Leiden", reddim.type = "PCA_tx",
@@ -198,12 +328,23 @@ table(spe$Leiden)
 
 ### Banksy: expression + neighborhood
 
-[`Banksy`][banksy] augments each cell's expression with the **average
-expression of its spatial neighbors** (and a gradient term). The parameter
-`lambda` sets the mix:
+[`Banksy`][banksy] ([Singhal et al., 2024][banksy-paper]) augments each cell's
+expression with the **average expression of its spatial neighbors**, and
+optionally a gradient term. The parameter `lambda` sets the mix. The Banksy
+authors recommend these values for high-resolution platforms such as Xenium
+([parameter guide][banksy-params]):
 
 - small `lambda` (≈ 0.2): clusters ≈ **cell types**, refined by context.
 - large `lambda` (≈ 0.8): clusters ≈ **spatial domains** (tissue regions).
+
+You saw Banksy on Visium HD bins in 2.6. Here it works on cells. The
+optional gradient term, called the azimuthal Gabor filter (AGF) and turned
+on with `compute_agf = TRUE`, records whether expression changes across a
+cell's neighborhood, for example at the boundary between tumor and stroma.
+The code below uses the neighborhood mean only. We use `lambda = 0.2`,
+because the goal in this episode is cell types. After `computeBanksy()`
+builds the augmented features, the rest is the same PCA and Leiden
+clustering as above.
 
 `computeBanksy()` on the full dataset takes several minutes, so we **load the
 result** from the checkpoint. This is the code that produced it:
@@ -212,6 +353,7 @@ result** from the checkpoint. This is the code that produced it:
 #| eval: false
 # NOT RUN in the workshop (takes several minutes; results are in the checkpoint)
 library(Banksy)
+set.seed(20000229)
 spe <- computeBanksy(spe, assay_name = "logcounts")
 spe <- runBanksyPCA(spe, npcs = 20, lambda = 0.2)
 # ... then clusterGraph.se() on the Banksy PCs, as above, with output.name = "Banksy"
@@ -223,6 +365,11 @@ reducedDimNames(spe)          # PCA_tx (expression) and PCA_sp (Banksy)
 table(spe$Leiden, spe$Banksy)
 ```
 
+The cross-tabulation shows how the two clusterings relate. Rows are Leiden
+clusters and columns are Banksy clusters. Most of each row should fall in
+one column. With a low `lambda`, Banksy changes the labels of a minority of
+cells rather than reorganizing the clusters.
+
 ### Compare in space
 
 ```{r}
@@ -233,8 +380,14 @@ lapply(c("Label", "Leiden", "Banksy"), \(.)
     scale_color_manual(values = unname(pals::trubetskoy()))
 ```
 
-`Label` is the published cell-type annotation for this dataset (from 10x
-Genomics). We use it as a reference.
+`Label` is the published cell-type annotation for this dataset
+([Janesick et al., 2023][janesick]). We use it as a reference. The steps in
+this episode follow the OSTA chapter on
+[intermediate processing][osta-imgproc].
+
+At this scale, the three maps look broadly similar. The main tissue
+compartments, tumor, stroma and immune infiltrates, appear in all three.
+The differences are in the details, which is why Challenge 1 zooms in.
 
 ### Challenge 1: Zoom in (10 min)
 
@@ -251,12 +404,38 @@ and compare `Leiden` and `Banksy` there:
 
 ```
 
+### Putting it together
+
+Clustering hundreds of thousands of cells from a targeted panel uses the
+scRNA-seq toolkit with two simplifications: no HVG step, and fewer PCs.
+Graph-based Leiden clustering then scales to the full dataset. Banksy adds
+each cell's neighborhood to its features. With a small `lambda` this gives
+cell-type clusters that are smoother at tissue interfaces, and with a large
+`lambda` it gives spatial domains. Neither clustering is "the" answer. The
+next episode turns clusters into named cell types.
+
 [banksy]: https://bioconductor.org/packages/Banksy
+[leiden]: https://doi.org/10.1038/s41598-019-41695-z
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[banksy-params]: https://prabhakarlab.github.io/Banksy/articles/parameter-selection.html
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[osta-imgproc]: https://www.bioconductor.org/books/release/OSTA/pages/img-intermediate-processing.html
 
 
 ## 3.4 Annotating Cell Types
 
+Clusters are numbers. Before we can ask spatial questions, such as which
+cells sit next to tumor or where the immune cells are, the numbers need
+names. Annotation combines three kinds of evidence: the **marker genes**
+that distinguish each cluster, a **reference labeling** from an independent
+analysis, and the **location** of each cluster in the tissue. No single one
+is enough. When all three agree, you can name a cluster with confidence.
+When they disagree, the cluster deserves a closer look.
+
 ### Setup
+
+We use the Banksy clusters from 3.3, which the checkpoint stores as the
+default `colLabels()`.
 
 ```{r}
 library(SpatialExperiment)
@@ -273,6 +452,11 @@ spe$k <- colLabels(spe)   # Banksy clusters
 
 ### Marker genes
 
+As in 2.4, we score every gene for every cluster against all other clusters
+and keep the genes that rank in the top three in at least one comparison.
+With a panel of a few hundred genes, this gives a heatmap small enough to
+read.
+
 ```{r}
 mgs <- scoreMarkers.se(spe, groups = spe$k)
 top <- lapply(mgs, \(df) rownames(df)[df$cohens.d.min.rank <= 3])
@@ -283,12 +467,30 @@ means <- t(t(assay(pbs, "sums")) / pbs$counts)
 pheatmap(t(means), scale = "column", fontsize_col = 6)
 ```
 
+Read the heatmap one row (cluster) at a time and look for the genes that are
+high there and low elsewhere. Then ask what cell type expresses those genes.
+This is where knowledge of the tissue comes in: keratins point to epithelial
+cells, *PTPRC* to immune cells, collagens to fibroblasts, and so on. A
+cluster with no clear markers of its own, or with markers from two unrelated
+cell types, is a warning sign.
+
 ### Compare with the reference labels
+
+This dataset comes with a published annotation in `spe$Label`, from
+[Janesick et al. (2023)][janesick], who transferred labels from their matched
+single-cell (scFFPE-seq) data. Cross-tabulating our clusters against it
+shows how well the two agree.
 
 ```{r}
 tab <- table(cluster = spe$k, label = spe$Label)
 round(100 * prop.table(tab, 1))      # % of each cluster in each label
 ```
+
+Each row adds up to 100%. A row dominated by one label is a cluster that
+maps cleanly onto one reference cell type. A row spread over several labels
+needs investigating. Keep in mind that the reference is also the output of
+an analysis, with its own choices and errors. Agreement is reassuring.
+Disagreement is not automatically our mistake.
 
 ### Challenge 1: Name the clusters (7 min)
 
@@ -307,11 +509,35 @@ round(100 * prop.table(tab, 1))      # % of each cluster in each label
 ### Supervised annotation
 
 You can also transfer labels from a scRNA-seq reference, for example with
-`SingleR` and a pseudo-bulked Chromium reference restricted to the panel
-genes. OSTA Chapter 25 (Xenium workflow) shows this for this dataset.
+`SingleR` ([Aran et al., 2019][singler]) and a pseudo-bulked Chromium
+reference restricted to the panel genes. The
+[OSTA Xenium workflow][osta-xenium] shows this approach on another Xenium
+dataset. See also the OSTA chapter on [clustering and annotation][osta-clust].
+
+### Putting it together
+
+To decide which cell type each cluster is, check that its marker genes fit a
+known cell type, that it maps mostly onto one reference label, and that it
+sits where that cell type should be in the tissue. Clusters that fail these
+checks, with mixed markers, several reference labels or locations along
+interfaces, are often artifacts of segmentation or QC rather than new cell
+types. Check their QC metrics before giving them a biological name.
+
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[singler]: https://doi.org/10.1038/s41590-018-0276-y
+[osta-xenium]: https://www.bioconductor.org/books/release/OSTA/pages/img-workflow-xenium.html
+[osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html
 
 
 ## 3.5 Neighborhood Analysis
+
+Knowing *what* each cell is answers half the question. The other half, and
+the reason to measure in space at all, is *how cells are arranged*. Are T
+cells next to tumor cells or held back in the stroma? Do the same
+combinations of cell types recur in different parts of the tissue? Every
+question of this kind starts from a definition of a cell's **neighbors**.
+This episode looks at two definitions, then uses neighbors to group cells
+by their surroundings.
 
 ### Setup
 
@@ -339,6 +565,12 @@ There are two common definitions:
 - **Fixed radius**: all cells within *r* µm. Cells in sparse regions may have
   0 neighbors.
 
+The code below finds, for each cell in cluster 1 (the *source* cells), its
+neighbors among the cells of cluster 4 (the *target* cells), using both
+definitions. `nn2(data, query)` searches `data` for the neighbors of each
+point in `query`, and returns their indices (`nn.idx`) and distances. An
+index of 0 means "no neighbor found".
+
 ```{r}
 k <- 10    # number of neighbors
 r <- 50    # radius in um
@@ -353,18 +585,35 @@ ns_r <- nn2(xy[j, ], xy[i, ], k = k, searchtype = "radius", r = r)
 range(rowSums(ns_r$nn.idx > 0))             # 0 to k neighbors
 ```
 
+The two definitions answer slightly different questions. *k*NN adapts to
+density: in packed tumor, 10 neighbors may lie within 20 µm, and in sparse
+stroma within 100 µm. A fixed radius keeps the physical scale constant,
+which is easier to interpret biologically. A radius of a few cell diameters
+captures cells close enough to interact. The cost is that some cells have no
+neighbors at all.
+
 ### `nn2()` radius search caps at *k*
 
 With `searchtype = "radius"`, `nn2()` still returns at most `k` neighbors. If
 cells have more than `k` neighbors within `r`, the extra ones are silently
-dropped. Choose `k` large enough (OSTA shows how to test this).
+dropped. Choose `k` large enough. The OSTA chapter on
+[neighborhood analysis][osta-nbh] shows how to test this.
 
 ### Spatial contexts
 
-`imcRtools` builds a *k*NN graph and counts the clusters among each cell's
-neighbors. Clustering these **composition vectors** groups cells that sit in
-similar surroundings. These groups are *spatial contexts* (also called
-cellular neighborhoods).
+`imcRtools` ([Windhager et al., 2023][imcrtools]) builds a *k*NN graph and
+counts the clusters among each cell's neighbors. Clustering these **composition vectors** groups cells that sit in
+similar surroundings. These groups are *spatial contexts*, closely related
+to the *cellular neighborhoods* of [Schürch et al. (2020)][schurch].
+
+The steps:
+
+1. `buildSpatialGraph()` connects every cell to its 10 nearest cells.
+2. `aggregateNeighbors()` counts, for each cell, what fraction of those
+   neighbors belong to each cluster (`count_by = "k"`). The result is one
+   composition vector per cell.
+3. `kmeans()` groups cells with similar composition vectors. The number of
+   contexts (here 5) is a choice, as with any clustering.
 
 ```{r}
 sqe <- buildSpatialGraph(spe,
@@ -377,6 +626,7 @@ sqe <- aggregateNeighbors(sqe,
 
 unlist(sqe$aggregatedNeighbors[1, ])   # composition around cell 1
 
+set.seed(1)
 ctx <- kmeans(sqe$aggregatedNeighbors, centers = 5)
 sqe$ctx <- factor(ctx$cluster)
 table(sqe$ctx)
@@ -395,6 +645,13 @@ plot_layout(nrow = 1) &
     guides(col = guide_legend(override.aes = list(size = 2)))
 ```
 
+Compare the two maps. Clusters describe cells. Contexts describe places. One
+context usually contains several cell types, for example tumor cells
+together with the immune cells infiltrating them. One cell type can also
+appear in several contexts, such as T cells inside tumor and T cells in
+stroma. That distinction is what makes contexts useful: they let you ask
+whether the same cell type behaves differently in different surroundings.
+
 ### Challenge 1: Interpret the contexts (10 min)
 
 1. Using the composition table, describe each of the 5 contexts in words
@@ -409,8 +666,29 @@ plot_layout(nrow = 1) &
 
 ```
 
+### Putting it together
+
+A cell's neighbors can be defined as its *k* nearest cells or as all cells
+within a radius. The first always gives *k* neighbors, while the second has a
+fixed physical scale. Summarizing the cluster composition among each cell's
+neighbors, and clustering those compositions, gives spatial contexts:
+recurring arrangements of cell types such as tumor core, immune-rich stroma
+or tumor–stroma interface. The size of the neighborhood sets the scale of
+the contexts, so choose it to match the structures you want to find.
+
+[osta-nbh]: https://www.bioconductor.org/books/release/OSTA/pages/img-neighborhood-analysis.html
+[imcrtools]: https://doi.org/10.1038/s41596-023-00881-0
+[schurch]: https://doi.org/10.1016/j.cell.2020.07.005
+
 
 ## 3.6 Cell-type Colocalization
+
+Spatial contexts in 3.5 grouped *cells* by their surroundings. This episode
+asks the same kind of question about *cell types*: which pairs of types
+tend to be found together (**colocalization**), and which avoid each other?
+It also asks a per-cell question: is a cell surrounded by its own kind, or
+does it sit in a mixed neighborhood? Mixed neighborhoods mark interfaces
+and infiltration, often the most interesting places in a tumor.
 
 ### Setup
 
@@ -434,9 +712,22 @@ ncol(spe)
 
 ### Neighborhood probabilities
 
-For every cell, `hoodscanR` finds its 100 nearest cells. It converts their
+For every cell, `hoodscanR` ([Liu et al., 2024][hoodscanr]) finds its 100
+nearest cells. It converts their
 distances into the **probability that the cell belongs to each cluster's
 neighborhood**.
+
+Instead of counting neighbors, as in 3.5, `hoodscanR` weights them by
+distance: a cell 5 µm away counts for more than one 80 µm away. The steps:
+
+1. `readHoodData()` prepares the object, with clusters in `anno_col`.
+2. `findNearCells()` finds each cell's 100 nearest cells and their distances.
+3. `scanHoods()` turns those distances into weights that sum to 1 for each
+   cell. The weight of a neighbor at distance *d* is proportional to
+   exp(−*d*²/τ), with τ set from the data by default.
+4. `mergeByGroup()` adds up the weights by cluster, giving one probability
+   per cluster per cell.
+5. `mergeHoodSpe()` stores these probabilities as `colData` columns.
 
 ```{r}
 sqe <- readHoodData(spe, anno_col = "k")
@@ -452,6 +743,12 @@ The correlation of these probabilities across cells summarizes which clusters
 co-occur. Positive values mean the clusters share neighborhoods; negative
 values mean they avoid each other.
 
+If cells of type A often have high probability for type B's neighborhood,
+and the reverse, the two columns of probabilities rise and fall together
+across cells, and their correlation is positive. The heatmap shows this for
+every pair. Red means sharing neighborhoods, blue means avoidance, and the
+diagonal is always 1.
+
 ```{r}
 cor <- plotColocal(sqe, pm_cols = colnames(grp), return_matrix = TRUE)
 pal <- colorRampPalette(rev(hcl.colors(9, "Roma")))(100)
@@ -460,6 +757,12 @@ pheatmap(cor, cellwidth = 15, cellheight = 15,
 ```
 
 ### Mixed vs. homogeneous neighborhoods
+
+The same probabilities also tell us how mixed each cell's neighborhood is.
+`calcMetrics()` computes two summaries per cell. **Entropy** comes from
+information theory and measures how evenly the probabilities are spread
+across clusters. **Perplexity** is 2 raised to the entropy (in bits) and can
+be read as the *effective number of clusters* around a cell.
 
 ```{r}
 sqe <- calcMetrics(sqe, pm_cols = colnames(grp))
@@ -472,6 +775,10 @@ ggplot(df, aes(x_centroid, y_centroid, col = entropy)) +
 
 **Entropy** is high when a cell's neighborhood is mixed across many clusters
 and low when it is dominated by one cluster.
+
+In the map, the low-entropy (dark) areas are homogeneous regions, such as
+the inside of tumor nests. The bright areas trace boundaries and places
+where cell types intermingle.
 
 ### Challenge 1: Interfaces (7 min)
 
@@ -488,7 +795,23 @@ and low when it is dominated by one cluster.
 
 ### Cell–cell communication
 
-Ligand–receptor methods (e.g. COMMOT, run through Python in OSTA Chapter 23)
+Ligand–receptor methods (e.g. COMMOT, [Cang et al., 2023][commot]; run
+through Python in the OSTA chapter on
+[cell–cell communication][osta-ccc])
 go one step further: they ask whether colocalized cells express matching
 ligands and receptors. With a targeted panel, check first how many
 ligand–receptor pairs are fully covered by the panel genes.
+
+### Putting it together
+
+Distance-weighted neighborhood probabilities give each cell a profile of the
+cell types around it. Correlating these profiles across cells shows which
+cell types tend to sit together and which avoid each other. Entropy and
+perplexity summarize the same profiles per cell, which separates cells in
+homogeneous regions from those at interfaces or infiltrating other tissue.
+Short-range colocalization is also where segmentation bleeding is strongest,
+so check striking pairs against the caveats from 3.1.
+
+[hoodscanr]: https://doi.org/10.1101/2024.03.26.586902
+[commot]: https://doi.org/10.1038/s41592-022-01728-4
+[osta-ccc]: https://www.bioconductor.org/books/release/OSTA/pages/img-cell-cell-communication.html

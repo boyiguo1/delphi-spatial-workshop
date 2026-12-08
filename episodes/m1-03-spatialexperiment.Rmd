@@ -4,6 +4,12 @@ teaching: 10
 exercises: 10
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - How is spatial data stored in R/Bioconductor?
@@ -23,8 +29,9 @@ exercises: 10
 ## One object for everything
 
 Bioconductor stores spatial transcriptomics data in a
-[`SpatialExperiment`][spe] (SPE). If you have used `SingleCellExperiment`,
-you already know most of it. SPE adds two slots:
+[`SpatialExperiment`][spe] (SPE; [Righelli et al., 2022][righelli]). If you have used `SingleCellExperiment`,
+you already know most of it (see [Amezquita et al., 2020][osca], the
+reference for single-cell analysis with Bioconductor). SPE adds two slots:
 
 - **`spatialCoords`**: an (x, y) matrix with one row per spot or cell.
 - **`imgData`**: the histology images and their scale factors.
@@ -40,7 +47,7 @@ We use one sample (151673) of the human dorsolateral prefrontal cortex (DLPFC)
 Visium dataset ([Maynard et al., 2021][maynard]). Its spots are manually
 annotated with the six cortical layers plus white matter.
 
-```r
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -53,7 +60,7 @@ spe
 
 ## Explore the slots
 
-```r
+```{r}
 # assays: gene x spot matrices
 assayNames(spe)
 dim(counts(spe))
@@ -91,7 +98,7 @@ imgData(spe)
 `plotVisium()` draws spots on top of the H&E image. `plotCoords()` draws
 the coordinates only.
 
-```r
+```{r, fig.width=10, fig.height=5}
 # keep spots over tissue
 spe <- spe[, spe$in_tissue == 1]
 dim(spe)
@@ -113,7 +120,7 @@ name), `feature_names` (which `rowData` column holds gene names) and
 
 :::::::::::::::: solution
 
-```r
+```{r}
 plotCoords(spe, annotate = "MOBP",
     feature_names = "gene_name", assay_name = "counts")
 ```
@@ -135,7 +142,7 @@ oligodendrocytes. This matches the `ground_truth` layer annotation.
 
 :::::::::::::::: solution
 
-```r
+```{r}
 summary(spe$cell_count)
 hist(spe$cell_count, breaks = 30)
 sum(spe$cell_count == 0)
@@ -163,3 +170,5 @@ cell processes passing through them. This is why a "spot" is not a
 
 [spe]: https://bioconductor.org/packages/SpatialExperiment
 [maynard]: https://doi.org/10.1038/s41593-020-00787-0
+[righelli]: https://doi.org/10.1093/bioinformatics/btac299
+[osca]: https://doi.org/10.1038/s41592-019-0654-x

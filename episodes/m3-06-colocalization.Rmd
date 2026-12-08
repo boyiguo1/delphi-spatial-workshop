@@ -4,6 +4,12 @@ teaching: 8
 exercises: 7
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - Which cell types tend to sit together, and which avoid each other?
@@ -19,11 +25,18 @@ exercises: 7
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+Spatial contexts in 3.5 grouped *cells* by their surroundings. This episode
+asks the same kind of question about *cell types*: which pairs of types
+tend to be found together (**colocalization**), and which avoid each other?
+It also asks a per-cell question: is a cell surrounded by its own kind, or
+does it sit in a mixed neighborhood? Mixed neighborhoods mark interfaces
+and infiltration, often the most interesting places in a tumor.
+
 ## Setup
 
 We work on a 2 × 2 mm region so this runs in about a minute.
 
-```r
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggplot2)
 library(patchwork)
@@ -41,11 +54,24 @@ ncol(spe)
 
 ## Neighborhood probabilities
 
-For every cell, `hoodscanR` finds its 100 nearest cells. It converts their
+For every cell, `hoodscanR` ([Liu et al., 2024][hoodscanr]) finds its 100
+nearest cells. It converts their
 distances into the **probability that the cell belongs to each cluster's
 neighborhood**.
 
-```r
+Instead of counting neighbors, as in 3.5, `hoodscanR` weights them by
+distance: a cell 5 µm away counts for more than one 80 µm away. The steps:
+
+1. `readHoodData()` prepares the object, with clusters in `anno_col`.
+2. `findNearCells()` finds each cell's 100 nearest cells and their distances.
+3. `scanHoods()` turns those distances into weights that sum to 1 for each
+   cell. The weight of a neighbor at distance *d* is proportional to
+   exp(−*d*²/τ), with τ set from the data by default.
+4. `mergeByGroup()` adds up the weights by cluster, giving one probability
+   per cluster per cell.
+5. `mergeHoodSpe()` stores these probabilities as `colData` columns.
+
+```{r}
 sqe <- readHoodData(spe, anno_col = "k")
 nbs <- findNearCells(sqe, k = 100)
 mtx <- scanHoods(nbs$distance)
@@ -59,7 +85,13 @@ The correlation of these probabilities across cells summarizes which clusters
 co-occur. Positive values mean the clusters share neighborhoods; negative
 values mean they avoid each other.
 
-```r
+If cells of type A often have high probability for type B's neighborhood,
+and the reverse, the two columns of probabilities rise and fall together
+across cells, and their correlation is positive. The heatmap shows this for
+every pair. Red means sharing neighborhoods, blue means avoidance, and the
+diagonal is always 1.
+
+```{r}
 cor <- plotColocal(sqe, pm_cols = colnames(grp), return_matrix = TRUE)
 pal <- colorRampPalette(rev(hcl.colors(9, "Roma")))(100)
 pheatmap(cor, cellwidth = 15, cellheight = 15,
@@ -68,7 +100,13 @@ pheatmap(cor, cellwidth = 15, cellheight = 15,
 
 ## Mixed vs. homogeneous neighborhoods
 
-```r
+The same probabilities also tell us how mixed each cell's neighborhood is.
+`calcMetrics()` computes two summaries per cell. **Entropy** comes from
+information theory and measures how evenly the probabilities are spread
+across clusters. **Perplexity** is 2 raised to the entropy (in bits) and can
+be read as the *effective number of clusters* around a cell.
+
+```{r}
 sqe <- calcMetrics(sqe, pm_cols = colnames(grp))
 df <- data.frame(colData(sqe), spatialCoords(spe))
 
@@ -79,6 +117,10 @@ ggplot(df, aes(x_centroid, y_centroid, col = entropy)) +
 
 **Entropy** is high when a cell's neighborhood is mixed across many clusters
 and low when it is dominated by one cluster.
+
+In the map, the low-entropy (dark) areas are homogeneous regions, such as
+the inside of tumor nests. The bright areas trace boundaries and places
+where cell types intermingle.
 
 ::::::::::::::::::::::::::::::::::::: challenge
 
@@ -92,10 +134,12 @@ and low when it is dominated by one cluster.
 
 :::::::::::::::: solution
 
-```r
-ggplot(df, aes(k, entropy, fill = k)) + geom_boxplot(outlier.shape = NA) +
+```{r}
+# readHoodData() stored our cluster labels (k) as `cell_annotation`
+ggplot(df, aes(cell_annotation, entropy, fill = cell_annotation)) +
+    geom_boxplot(outlier.shape = NA) +
     theme_bw() + theme(legend.position = "none")
-sort(tapply(df$entropy, df$k, median), decreasing = TRUE)
+sort(tapply(df$entropy, df$cell_annotation, median), decreasing = TRUE)
 
 diag(cor) <- NA
 which(cor == max(cor, na.rm = TRUE), arr.ind = TRUE)
@@ -116,12 +160,24 @@ where segmentation bleeding is strongest.
 
 ## Cell–cell communication
 
-Ligand–receptor methods (e.g. COMMOT, run through Python in OSTA Chapter 23)
+Ligand–receptor methods (e.g. COMMOT, [Cang et al., 2023][commot]; run
+through Python in the OSTA chapter on
+[cell–cell communication][osta-ccc])
 go one step further: they ask whether colocalized cells express matching
 ligands and receptors. With a targeted panel, check first how many
 ligand–receptor pairs are fully covered by the panel genes.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+Distance-weighted neighborhood probabilities give each cell a profile of the
+cell types around it. Correlating these profiles across cells shows which
+cell types tend to sit together and which avoid each other. Entropy and
+perplexity summarize the same profiles per cell, which separates cells in
+homogeneous regions from those at interfaces or infiltrating other tissue.
+Short-range colocalization is also where segmentation bleeding is strongest,
+so check striking pairs against the caveats from 3.1.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -131,3 +187,7 @@ ligand–receptor pairs are fully covered by the panel genes.
 - Entropy and perplexity highlight interfaces and infiltrating cells.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[hoodscanr]: https://doi.org/10.1101/2024.03.26.586902
+[commot]: https://doi.org/10.1038/s41592-022-01728-4
+[osta-ccc]: https://www.bioconductor.org/books/release/OSTA/pages/img-cell-cell-communication.html

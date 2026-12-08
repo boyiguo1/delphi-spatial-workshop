@@ -1,8 +1,14 @@
 ---
-title: '2.7 Visium HD (Instructor Demo)'
+title: '2.6 Visium HD (Instructor Demo)'
 teaching: 15
 exercises: 0
 ---
+
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
 
 :::::::::::::::::::::::::::::::::::::: questions
 
@@ -31,8 +37,12 @@ The code is here so you can run it after the workshop.
 
 ## From spots to bins
 
-Visium HD captures RNA on a continuous grid of **2 × 2 µm** squares. Space
-Ranger also aggregates these into **8 µm** and **16 µm** bins. Newer versions
+Standard Visium has one hard limit: a 55 µm spot always mixes cells, and
+spots are 100 µm apart, so most of the tissue falls between spots and is
+never measured. Visium HD keeps the whole-transcriptome, sequencing-based
+approach but removes the gaps and shrinks the capture unit. Visium HD captures RNA on a continuous grid of **2 × 2 µm** squares. Space
+Ranger also aggregates these into **8 µm** and **16 µm** bins
+([de Oliveira et al., 2025][oliveira]). Newer versions
 can also assign the 2 µm squares to **segmented cells** from the H&E image.
 
 ![Visium HD: 2 µm squares, binned outputs and nucleus segmentation-based assignment. Figure: 10x Genomics, reproduced in OSTA.](fig/VisiumHD_nuclei_segmentation_binning_10x.png){alt="Three panels: cells and nuclei over a fine grid of 2 micrometre squares; the same grid aggregated into larger coloured bins that cut across cells; and squares assigned to individual segmented nuclei."}
@@ -44,13 +54,39 @@ can also assign the 2 µm squares to **segmented cells** from the H&E image.
 | 16 µm | More counts per bin, manageable size | Mixtures of a few cells (like small Visium spots) |
 | Segmented | Single cells | Depends on segmentation quality |
 
+Choosing a bin size is a trade-off between resolution and counts per
+observation. Smaller bins are closer to single cells but contain fewer
+UMIs, so each one is noisier. There are also many more of them: one capture
+area holds millions of 2 µm squares and well over a hundred thousand 16 µm
+bins.
+
+A practical way to choose:
+
+- For **tissue regions and domains**, start with **16 µm**. Bins have enough
+  counts for the Visium workflow, and the data fit in memory.
+- For **cell-type mapping**, use **8 µm**, usually with deconvolution, since
+  bins still split and merge cells.
+- For **single-cell analysis**, use segmented cells if the H&E image is
+  good enough to segment nuclei reliably.
+
+It is common to start coarse to get an overview, then move to a finer bin
+size for the questions that need it. These are rules of thumb, not fixed
+recommendations. OSTA's Visium HD workflows use 16 µm bins for clustering
+and 8 µm bins for deconvolution.
+
 ## Demo: human colon, 16 µm bins, one region
 
 The dataset is a human colorectal cancer section ([de Oliveira et al.,
 2025][oliveira]). The checkpoint holds the 16 µm bins of one zoomed region
-(the same region as OSTA Chapter 16), after removing bins with ≤ 400 UMIs.
+(the same region as the [OSTA Visium HD (bin) workflow][osta-hdbin]),
+after removing bins with ≤ 400 UMIs.
 
-```r
+We use 16 µm bins and one region to keep the demo fast. As you watch, notice
+that each step is one you already ran on standard Visium. The first plot
+draws bins as squares (`point_shape = 22`) on the H&E image, colored by
+library size.
+
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -67,9 +103,12 @@ plotVisium(vhd, annotate = "libsize", zoom = TRUE, point_shape = 22,
     point_size = 1.3)
 ```
 
-**Local QC**, as in episode 2.2:
+**Local QC**, as in episode 2.2. Bins with low counts were already removed
+when the checkpoint was made, so here we only look for bins that are bad
+compared with their neighbors. In this object the row names are gene
+symbols, so we find mitochondrial genes from `rownames()`.
 
-```r
+```{r}
 mt <- grepl("^MT-", rownames(vhd))
 vhd <- quickRnaQc.se(vhd, subsets = list(mt = mt))
 vhd <- localOutliers(vhd, metric = "sum", direction = "lower", log = TRUE)
@@ -85,7 +124,19 @@ vhd <- vhd[, !vhd$discard]
 bin's expression with its neighbors' expression (`lambda` controls how much),
 then clusters as usual.
 
-```r
+Banksy uses space differently from BayesSpace in 2.4. BayesSpace smooths the
+*labels* with a prior during clustering. Banksy changes the *input*: each
+bin's features are its own expression plus the average expression of its
+`k_geom` nearest neighbors, weighted by `lambda`. With a small `lambda`
+(0.2, as here) clusters follow cell-type composition. With a large `lambda`
+(around 0.8) they follow broader tissue domains. These are the values the
+Banksy authors recommend for high-resolution platforms
+([Singhal et al., 2024][banksy-paper]; [parameter guide][banksy-params]).
+After that, Banksy uses
+ordinary PCA and graph clustering, which scale well to the large number of
+bins in HD data.
+
+```{r}
 vhd <- normalizeRnaCounts.se(vhd)
 vhd <- chooseRnaHvgs.se(vhd, top = 3e3, more.var.args = list(use.min.width = TRUE))
 hvg <- rownames(vhd)[rowData(vhd)$hvg]
@@ -109,10 +160,14 @@ plotCoords(vhd, annotate = "Banksy", point_shape = 15, point_size = 0.4,
 
 **Markers for each cluster:**
 
-```r
+```{r}
 mgs <- scoreMarkers.se(vhd, groups = vhd$Banksy)
 lapply(mgs, \(df) head(rownames(df), 3))
 ```
+
+As in 2.4, the top markers for each cluster turn cluster numbers into
+recognizable tissue compartments, such as epithelium, smooth muscle,
+immune cells and tumor.
 
 ::::::::::::::::::::::::::::::::::::::::::: instructor
 
@@ -120,11 +175,21 @@ Talking points while the code runs (2–3 min total on an 8-core, 32 GB node):
 
 - The same toolkit (SpatialExperiment, scrapper, SpotSweeper) works across
   Visium and Visium HD. Only the scale and the bin size change.
-- At 8 µm, OSTA also shows RCTD deconvolution of bins (Chapter 16) and a
-  segmentation-based workflow (Chapter 17).
+- At 8 µm, OSTA also shows RCTD deconvolution of bins
+  ([Visium HD (bin)][osta-hdbin]) and a segmentation-based workflow
+  ([Visium HD (seg)][osta-hdseg]).
 - Ask the room: which bin size would they pick for *their* tissue, and why?
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+Moving from a 55 µm spot to a 2 µm grid removes the gaps between spots and
+lets you choose the resolution after the experiment. The bin size is a
+trade-off: smaller bins are closer to cells but sparser and much larger to
+store. Larger bins behave like small Visium spots. Once you have chosen a
+bin size, the workflow from this module carries over almost unchanged:
+local QC, normalization, HVGs and spatially-aware clustering.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -138,3 +203,7 @@ Talking points while the code runs (2–3 min total on an 8-core, 32 GB node):
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
 [oliveira]: https://doi.org/10.1038/s41588-025-02193-3
+[osta-hdbin]: https://www.bioconductor.org/books/release/OSTA/pages/seq-workflow-visium-hd-bin.html
+[osta-hdseg]: https://www.bioconductor.org/books/release/OSTA/pages/seq-workflow-visium-hd-seg.html
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[banksy-params]: https://prabhakarlab.github.io/Banksy/articles/parameter-selection.html

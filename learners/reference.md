@@ -8,14 +8,24 @@ Crowell H.L., Robinson M.D., Hicks S.C., Weber L.M. *Orchestrating Spatial
 Transcriptomics Analysis with Bioconductor* (OSTA), v1.2.2, Bioconductor 3.23.
 <https://www.bioconductor.org/books/release/OSTA/>
 
+## Further reading
+
+| Topic (episode) | Reading |
+|---|---|
+| Spatial domain detection (2.4) | Panwar P., Chen C., Ding S., *et al.*, Hicks S.C., Ghazanfar S. Principles and assumptions underlying domain detection in spatial transcriptomics. *Nat Genet* (2026). <https://doi.org/10.1038/s41588-026-02812-7> |
+| Cell-type deconvolution (2.5) | OSTA chapter: *Deconvolution*. <https://www.bioconductor.org/books/release/OSTA/pages/seq-deconvolution.html> |
+| Cell-type deconvolution (2.5), benchmark | Li H., Zhou J., Li Z., *et al.* A comprehensive benchmarking with practical guidelines for cellular deconvolution of spatial transcriptomics. *Nat Commun* 14, 1548 (2023). <https://doi.org/10.1038/s41467-023-37168-7> |
+| Cell-type deconvolution (2.5), benchmark | Sang-aram C., Browaeys R., Seurinck R., Saeys Y. Spotless, a reproducible pipeline for benchmarking cell type deconvolution in spatial transcriptomics. *eLife* 12, RP88431 (2024). <https://doi.org/10.7554/eLife.88431> |
+| Cell-type deconvolution (2.5), review | Gaspard-Boulinc L.C., Gortana L., Walter T., Barillot E., Cavalli F.M.G. Cell-type deconvolution methods for spatial transcriptomics. *Nat Rev Genet* 26, 828–846 (2025). <https://doi.org/10.1038/s41576-025-00845-y> |
+
 ## Datasets used
 
 | Episode(s) | Dataset | Source |
 |---|---|---|
-| 1.3, 2.1–2.5 | Visium, human DLPFC (sample 151673) | Maynard et al. 2021, *Nat Neurosci*, <https://doi.org/10.1038/s41593-020-00787-0> |
+| 1.3, 2.1–2.4 | Visium, human DLPFC (sample 151673) | Maynard et al. 2021, *Nat Neurosci*, <https://doi.org/10.1038/s41593-020-00787-0> |
 | 1.4, 3.x, 4.1–4.2 | Xenium, human breast cancer (rep. 1) | Janesick et al. 2023, *Nat Commun*, <https://doi.org/10.1038/s41467-023-43458-x> |
-| 2.6 | Visium + Chromium, human breast cancer | Janesick et al. 2023 (as above) |
-| 2.7 | Visium HD, human colorectal cancer | de Oliveira et al. 2025, *Nat Genet*, <https://doi.org/10.1038/s41588-025-02193-3> |
+| 2.5 | Visium + Chromium, human breast cancer | Janesick et al. 2023 (as above) |
+| 2.6 | Visium HD, human colorectal cancer | de Oliveira et al. 2025, *Nat Genet*, <https://doi.org/10.1038/s41588-025-02193-3> |
 | 4.3 | Stereo-seq, axolotl brain regeneration | Wei et al. 2022, *Science*, <https://doi.org/10.1126/science.abp9444> |
 | 4.4 | IMC, human pancreas (type 1 diabetes) | Damond et al. 2019, *Cell Metab*, <https://doi.org/10.1016/j.cmet.2018.11.014> |
 

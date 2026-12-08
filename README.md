@@ -10,7 +10,7 @@ Bioconductor*][osta] (OSTA v1.2.2, Bioconductor 3.23).
 |---|---|
 | Welcome | `00-welcome-and-pairing.md` |
 | 1. Foundations | `m1-01` … `m1-04` |
-| 2. Sequencing-based (Visium, Visium HD) | `m2-01` … `m2-07` |
+| 2. Sequencing-based (Visium, Visium HD) | `m2-01` … `m2-06` |
 | 3. Imaging-based (Xenium) | `m3-01` … `m3-06` |
 | 4. Spatial stats & multi-sample | `m4-01` … `m4-04` |
 | Wrap-up | `99-wrap-up.md` |
@@ -20,7 +20,7 @@ Bioconductor*][osta] (OSTA v1.2.2, Bioconductor 3.23).
 ```
 config.yaml                  lesson config and episode order
 index.md                     landing page
-episodes/                    one Markdown file per episode (+ fig/)
+episodes/                    one file per episode (+ fig/): .Rmd if it has code, else .md
 learners/setup.md            CHPC setup and setup check for learners
 learners/reference.md        datasets and glossary
 instructors/instructor-notes.md   schedule, pairing, checkpoints, prep checklist
@@ -29,6 +29,7 @@ code/build_checkpoints.R     instructor: download data and build all .rds checkp
 code/download_data.R         instructor: download the raw datasets only (~1.2 GB, into data/raw)
 code/setup_check.R           learners: verify environment and data
 code/make_notebooks.py       generate notebooks/module-*.qmd from the episodes
+code/build_site.R            render the lesson site, executing the episode code
 notebooks/                   one Quarto notebook per module (exercise chunks empty)
 ```
 
@@ -38,8 +39,13 @@ notebooks/                   one Quarto notebook per module (exercise chunks emp
 2. Build the data: `WS_DATA=/shared/path/data Rscript code/build_checkpoints.R`.
 3. Regenerate the notebooks after you edit episodes:
    `python3 code/make_notebooks.py`.
-4. Preview the site: `sandpaper::build_lesson()` (no Bioconductor packages
-   needed, because episodes are not executed).
+4. Build the site: `Rscript code/build_site.R`. Episodes with code are
+   `.Rmd` files and are executed, so this needs the workshop environment and
+   the checkpoints (`WS_DATA`, default `data/checkpoints`). Only episodes
+   whose source changed are re-run: a full build takes several minutes, a
+   one-episode edit well under a minute. For live preview while editing, run
+   `Sys.setenv(WS_DATA = "data/checkpoints"); options(sandpaper.use_renv =
+   FALSE); sandpaper::serve()`, which re-renders each episode as you save it.
 
 See `instructors/instructor-notes.md` for the full run-of-show.
 

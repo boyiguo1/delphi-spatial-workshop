@@ -23,7 +23,8 @@ exercises: 5
 ## From tissue to data
 
 Every step between collecting tissue and getting a count matrix can leave a
-mark on the data.
+mark on the data. This episode follows the OSTA chapter on
+[experimental design][osta-design], which covers each step in more detail.
 
 - **Collection and fixation.** Delayed fixation causes hypoxic stress
   signatures. Rough handling causes "crush" artifacts.
@@ -31,8 +32,10 @@ mark on the data.
   spots. Module 2 shows how to detect these with *local* QC.
 - **Fresh frozen (FF) vs. FFPE.** FF usually has better RNA integrity. FFPE
   preserves morphology and is the clinical standard, but it fragments RNA, so
-  it needs probe-based capture chemistry. For FFPE, DV200 is often a better
-  quality metric than RIN.
+  it needs probe-based capture chemistry ([Hedegaard et al., 2014][hedegaard]).
+  For FFPE, DV200, the percentage of RNA fragments longer than 200
+  nucleotides ([Matsubara et al., 2020][dv200]), is often a better quality
+  metric than the RNA integrity number (RIN; [Schroeder et al., 2006][rin]).
 
 :::::::::::::::::::::::::::::::::::::::::: callout
 
@@ -55,7 +58,10 @@ choose regions of interest. Look at the image *before* you look at the counts.
 When you compare conditions (e.g. control vs. disease), your sample size *N*
 is the number of **EUs**, not the number of spots or cells. Treating
 10 million cells from 4 donors as *N* = 10 million is
-**pseudo-replication**. It produces tiny p-values that don't generalize.
+**pseudo-replication** ([Lazic, 2010][lazic]). It produces tiny p-values
+that don't generalize. In single-cell data, methods that aggregate cells per
+sample before testing ("pseudo-bulk") control false discoveries much better
+than methods that treat cells as replicates ([Squair et al., 2021][squair]).
 Module 4 returns to this with multi-sample methods that test at the sample
 level.
 
@@ -104,3 +110,10 @@ budget of 8 capture areas?
 - Randomize conditions across slides and batches.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[osta-design]: https://lmweber.org/OSTA/pages/bkg-exp-design.html
+[hedegaard]: https://doi.org/10.1371/journal.pone.0098187
+[dv200]: https://doi.org/10.1155/2020/9349132
+[rin]: https://doi.org/10.1186/1471-2199-7-3
+[lazic]: https://doi.org/10.1186/1471-2202-11-5
+[squair]: https://doi.org/10.1038/s41467-021-25960-2
