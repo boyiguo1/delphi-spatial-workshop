@@ -24,8 +24,11 @@ life_cycle: 'pre-alpha'
 license: 'CC-BY 4.0'
 
 # Link to the source repository for this lesson
-# TODO: replace with the GitHub repository once created
-source: 'https://github.com/OWNER/delphi-spatial-workshop'
+source: 'https://github.com/boyiguo1/delphi-spatial-workshop'
+
+# Where the rendered lesson is published (GitHub Pages under the custom
+# domain of boyiguo1.github.io; see code/deploy_site.sh)
+url: 'https://boyi-guo.com/delphi-spatial-workshop/'
 
 # Default branch of your lesson
 branch: 'main'
