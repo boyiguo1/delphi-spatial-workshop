@@ -32,3 +32,4 @@ notebooks/*_files/
 
 # Downloaded workshop data
 data/
+.DS_Store
