@@ -25,7 +25,8 @@ learners/setup.md            CHPC setup and setup check for learners
 learners/reference.md        datasets and glossary
 instructors/instructor-notes.md   schedule, pairing, checkpoints, prep checklist
 profiles/learner-profiles.md
-code/build_checkpoints.R     instructor: download data and build all .rds checkpoints
+code/build_checkpoints.R     instructor: download data and build all .rds checkpoints (~7 min, ~7 GB RAM)
+code/download_data.R         instructor: download the raw datasets only (~1.2 GB, into data/raw)
 code/setup_check.R           learners: verify environment and data
 code/make_notebooks.py       generate notebooks/module-*.qmd from the episodes
 notebooks/                   one Quarto notebook per module (exercise chunks empty)

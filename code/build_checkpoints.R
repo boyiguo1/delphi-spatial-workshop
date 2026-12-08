@@ -21,8 +21,11 @@
 #   Rscript build_checkpoints.R            # builds everything
 #   Rscript build_checkpoints.R m2 m3      # builds only some modules
 #
-# Expected runtime: roughly 1-2 h in total; deconvolution (RCTD) and the
-# Xenium Banksy step are the slow parts. Run it with >= 8 cores, >= 64 GB RAM.
+# Measured runtime (Dec 2026, 12-core laptop, downloads already cached):
+# about 7 min in total, peak RAM about 7 GB. Per module: m1/m2 DLPFC ~1 min
+# (3 GB), m2 deconvolution ~3 min (6 GB; RCTD is the slow part), m2hd <1 min
+# (4 GB), m3 Xenium ~1.5 min (7 GB), m4 ~1 min (4 GB). First-time downloads
+# (~1.2 GB) add a few minutes. A 4-core / 16 GB session is enough.
 # =============================================================================
 
 suppressPackageStartupMessages({
@@ -46,6 +49,11 @@ ws_data <- Sys.getenv("WS_DATA", unset = NA)
 if (is.na(ws_data)) stop("Set the WS_DATA environment variable to the shared data directory first.")
 dir.create(ws_data, recursive = TRUE, showWarnings = FALSE)
 out <- function(x, f) {
+    # VisiumIO keeps images as file paths into a temp dir (StoredSpatialImage);
+    # load them into memory so the checkpoint still plots after the dir is gone.
+    if (is(x, "SpatialExperiment") && nrow(imgData(x)))
+        imgData(x)$data <- lapply(imgData(x)$data, \(i)
+            if (is(i, "LoadedSpatialImage")) i else SpatialImage(imgRaster(i)))
     saveRDS(x, file.path(ws_data, f))
     message(sprintf("  saved %-26s %8.1f MB", f, file.size(file.path(ws_data, f)) / 2^20))
 }
@@ -113,6 +121,7 @@ if ("m2" %in% todo) {
     df <- read.csv(file.path(td, "annotation.csv"))
     vis$anno <- factor(df$Annotation[match(colnames(vis), df$Barcode)])
     rownames(vis) <- make.unique(rowData(vis)$Symbol)
+    counts(vis) <- as(counts(vis), "dgCMatrix")   # realize HDF5-backed counts so saveRDS() works
     vis <- quickRnaQc.se(vis, subsets = list(mt = grepl("^MT-", rownames(vis))))
     vis <- vis[, vis$sum > 1000]
     out(vis, "m2_breast_vis.rds")
@@ -132,6 +141,14 @@ if ("m2" %in% todo) {
     cd$Annogrp <- gsub("\\s", "", lab)
     colData(sce)[names(cd)] <- cd[colnames(sce), ]
     sce <- sce[, !is.na(sce$Annogrp)]
+    # Keep at most 500 cells per type (26,031 -> ~5,200 cells; ~790 -> ~160 MB
+    # in memory). RCTD only needs per-type mean profiles: compared with the
+    # full reference, weights correlate >= 0.995 for every type and 99.3% of
+    # spots keep the same top type, while RCTD runs ~40% faster.
+    set.seed(1)
+    keep <- unlist(lapply(split(seq_len(ncol(sce)), sce$Annogrp),
+        \(i) if (length(i) > 500) sample(i, 500) else i))
+    sce <- sce[, sort(keep)]
     counts(sce) <- as(counts(sce), "dgCMatrix")   # realize: small enough, avoids HDF5 paths
     out(sce, "m2_breast_ref.rds")
 

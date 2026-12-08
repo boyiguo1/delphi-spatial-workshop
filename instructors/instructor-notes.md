@@ -130,6 +130,21 @@ apptainer exec osta-3.23.sif Rscript code/build_checkpoints.R
 chmod -R g+rX "$(dirname "$WS_DATA")"
 ```
 
+The full build takes about 7 minutes (plus a few minutes for first-time
+downloads, ~1.2 GB) and peaks at about 7 GB of RAM, so a 4-core / 16 GB
+session is enough.
+
+**Alternative: upload prebuilt checkpoints.** If the 13 `.rds` files (~520 MB)
+were already built elsewhere with the same R/Bioconductor versions, copy them
+instead of rebuilding:
+
+```bash
+rsync -av data/checkpoints/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/data/
+rsync -av code/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/code/
+```
+
+To fetch only the raw datasets (no processing), run `Rscript code/download_data.R`.
+
 Copy `code/` next to `data/` in the shared directory, so learners can run
 `setup_check.R` from `$(dirname WS_DATA)/code/`.
 
