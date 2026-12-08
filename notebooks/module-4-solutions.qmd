@@ -9,15 +9,29 @@ Run chunks one at a time (Ctrl/Cmd + Enter, or the green arrow).
 Every episode's **Setup** chunk loads a checkpoint, so you can start at any episode.
 ## 4.1 Spatial Autocorrelation
 
+So far, most of our spatial conclusions have come from looking at maps: this
+gene looks layered, those cells look clustered. Module 4 replaces "looks"
+with numbers. The tools come from spatial statistics, a field developed in
+geography and ecology long before spatial omics, and they answer questions
+like ours with well-understood statistics. This episode starts with the most
+basic one: are similar values found near each other? This property is
+called **spatial autocorrelation**. The OSTA chapter on
+[spatial statistics][osta-stats] covers everything in this episode and 4.2.
+
 ### Lattice data
 
 Spots and cells with fixed positions are **lattice data**. To ask "are
 similar values near each other?", we first define *near* with a **spatial
-weight matrix**, typically a *k*-nearest-neighbor graph.
+weight matrix** ([Getis, 2009][getis]), typically a *k*-nearest-neighbor
+graph.
 
 [`SpatialFeatureExperiment`][sfe] (SFE) extends `SpatialExperiment` with
 geometries and spatial graphs. [`Voyager`][voyager] runs spatial statistics
-on SFE objects.
+on SFE objects ([Moses et al., 2023][voyager-paper]).
+
+The weight matrix is the central choice in this episode. Every statistic
+below compares a cell with its neighbors, so the answer depends on what you
+call a neighbor, exactly as in 3.5.
 
 ### Setup
 
@@ -36,6 +50,10 @@ sfe <- toSpatialFeatureExperiment(spe)
 rm(spe)
 ```
 
+`toSpatialFeatureExperiment()` converts our object without losing anything.
+The counts, `colData` and clusters carry over. We remove the original to
+save memory, since both would otherwise hold the same 100,000+ cells.
+
 ### Spatial weight matrix
 
 ```{r}
@@ -44,14 +62,20 @@ knn6 <- findSpatialNeighbors(sfe, type = "centroids",
 colGraph(sfe, "knn6") <- knn6
 ```
 
+Each cell is linked to its 6 nearest cells. Six is a common choice for cells
+because, in a tightly packed 2D tissue, a cell touches about six others.
+Storing the graph with `colGraph()` lets every later function reuse it by
+name (`"knn6"`) instead of rebuilding it.
+
 ### Global Moran's *I*
 
-Moran's *I* is roughly the correlation between a gene's value in a cell and
-its average among the cell's neighbors. Values near 1 mean strongly
+Moran's *I* ([Moran, 1950][moran]) is roughly the correlation between a
+gene's value in a cell and its average among the cell's neighbors. Values near 1 mean strongly
 clustered; 0 means random; negative values mean checkerboard-like.
 
 To keep it quick, we test 50 genes. Drop the `[1:50]` to test the whole
-panel.
+panel. We select rows with `Type == "Gene Expression"` to skip the control
+probes.
 
 ```{r}
 genes <- rownames(sfe)[rowData(sfe)$Type == "Gene Expression"][1:50]
@@ -65,6 +89,11 @@ names(I) <- genes
 head(sort(I, decreasing = TRUE))
 ```
 
+Moran's *I* is a fast, simple way to find spatially variable genes, the same
+goal as `nnSVG` in 2.3. With more than 100,000 cells, nearly every gene with
+any pattern would be "significant", so the value of *I* is more useful for
+ranking genes than a p-value would be.
+
 ```{r}
 top <- names(sort(I, decreasing = TRUE))[1:3]
 plotSpatialFeature(sfe, top, ncol = 3)
@@ -73,8 +102,17 @@ plotSpatialFeature(sfe, top, ncol = 3)
 ### Local Moran's *I*
 
 Global *I* is one number per gene. **Local** Moran's *I* (a LISA, local
-indicator of spatial association) gives one value per cell. It shows
+indicator of spatial association; [Anselin, 1995][anselin]) gives one value
+per cell. It shows
 *where* the gene is clustered.
+
+A **positive** local value means a cell is similar to its neighbors: high
+among high, or low among low. A **negative** value marks a spatial outlier,
+such as a cell with high expression surrounded by low-expressing cells. On
+the map below, positive values form the patches that make up the gene's
+spatial pattern, and the global *I* is essentially their average. If you
+test local values for significance, correct for multiple testing: there is
+one test per cell.
 
 ```{r}
 sfe <- runUnivariate(sfe, type = "localmoran", features = top[1],
@@ -106,6 +144,14 @@ sparse cell type).
 For **categorical** labels (clusters), *join counts* count how often
 neighbors share the same label, compared with random labeling.
 
+For every pair of neighboring cells in the graph, we record their two labels.
+A pair with the same label, such as two cluster-3 cells, is a *same-cluster
+join*. A pair with different labels is a *between-cluster join*. The
+statistic compares each observed count with the count expected if the same
+labels were shuffled at random over the same positions, and reports the
+difference as a z-value. Because the positions stay fixed, the test is about
+how labels are *arranged*, not about where cells are dense.
+
 ```{r}
 jc <- joincount.multi(factor(sfe$Banksy), colGraph(sfe, "knn6"))
 jc <- jc[order(jc[, "z-value"], decreasing = TRUE), ]
@@ -134,11 +180,29 @@ other cells. This matches the entropy results in episode 3.6.
 
 ### Bivariate statistics
 
-Lee's *L* (`calculateBivariate(type = "lee")`) asks whether **two** genes are
-spatially co-patterned. See OSTA Chapter 32.
+Lee's *L* (`calculateBivariate(type = "lee")`; [Lee, 2001][lee]) asks
+whether **two** genes are spatially co-patterned. See the OSTA chapter on
+[spatial statistics][osta-stats].
+
+### Putting it together
+
+Spatial autocorrelation asks whether similar values sit near each other, and
+it always depends on a spatial weight matrix that defines "near". Global
+Moran's *I* gives one number per gene that measures how spatially clustered
+it is, and local Moran's *I* maps where that clustering happens. For cell
+types and other labels, join counts compare how often neighbors share a
+label with what random labeling would give. Together these turn "this looks
+clustered" into a number you can compare across genes, cell types and
+samples.
 
 [sfe]: https://bioconductor.org/packages/SpatialFeatureExperiment
 [voyager]: https://bioconductor.org/packages/Voyager
+[osta-stats]: https://www.bioconductor.org/books/release/OSTA/pages/ind-spatial-statistics.html
+[getis]: https://doi.org/10.1111/j.1538-4632.2009.00768.x
+[voyager-paper]: https://doi.org/10.1101/2023.07.20.549945
+[moran]: https://doi.org/10.2307/2332142
+[anselin]: https://doi.org/10.1111/j.1538-4632.1995.tb00338.x
+[lee]: https://doi.org/10.1007/s101090100064
 
 
 ## 4.2 Point Pattern Analysis
@@ -148,15 +212,22 @@ spatially co-patterned. See OSTA Chapter 32.
 In imaging-based data each cell is a **point** with a location and a
 **mark** (its cell type). Point pattern statistics compare the observed
 pattern with **complete spatial randomness (CSR)**, where points are placed
-independently and uniformly.
+independently and uniformly. [Baddeley et al. (2015)][baddeley] is the
+standard textbook.
 
-- **Ripley's *K*(r)**: the expected number of points within distance *r* of
+- **Ripley's *K*(r)** ([Ripley, 1976][ripley]): the expected number of points within distance *r* of
   a typical point, divided by the intensity. Above the CSR curve means
   clustering at scale *r*; below means regularity or avoidance.
 - ***G*(r)**: the distribution of nearest-neighbor distances, i.e. the
   fraction of points whose nearest neighbor is within *r*.
 - **Cross-type** versions (`Kcross`, `Gcross`) ask the same questions
   between two types.
+
+This is a different view from 4.1. There, the positions were fixed and we
+asked about the values measured at them. Here, the **positions themselves
+are the data**: where cells sit is the outcome we study. This makes sense
+for cells, which are placed by biology, but not for Visium spots, which are
+placed by the slide.
 
 ### Setup
 
@@ -173,7 +244,19 @@ spe <- spe[, !is.na(spe$Cluster)]
 sort(table(spe$Cluster), decreasing = TRUE)
 ```
 
+We use the reference labels (`Label`) as marks, so the cell types have
+readable names, and we drop cells without a label.
+
 ### Intensity
+
+The **intensity** of a point pattern is the number of points per unit area.
+CSR assumes it is the same everywhere. Before comparing anything with CSR,
+it is worth checking how far the tissue is from that assumption.
+`.speToDf()` and `.dfToppp()` are helpers from `spatialFDA` that convert
+our object into the `ppp` format used by `spatstat`
+([Baddeley & Turner, 2005][spatstat]), the main R package for point
+patterns. `spatialFDA` ([Emons et al., 2026][spatialfda]) connects
+`SpatialExperiment` to `spatstat`. `bw.diggle` chooses the smoothing bandwidth automatically.
 
 ```{r}
 df <- .speToDf(spe)
@@ -181,7 +264,17 @@ pp <- .dfToppp(df, marks = "Cluster")
 plot(density(x = pp, sigma = bw.diggle), main = "Cell intensity")
 ```
 
+The map is far from uniform. Tumor nests are packed, stroma is sparse, and
+there are areas with no cells at all. Keep this in mind for the rest of the
+episode. Part of any deviation from CSR simply reflects this uneven
+density, not interactions between cells.
+
 ### Cross-type *K* between tumor populations
+
+`calcCrossMetricPerFov()` computes a function for every pair of the
+selected cell types, here the three tumor populations, over a range of
+distances `rSeq` (0 to 500 µm). It runs per sample (`by = "sample_id"`),
+which matters once you have several samples, as in 4.3.
 
 ```{r}
 resK <- calcCrossMetricPerFov(spe,
@@ -198,7 +291,19 @@ itself), curves far above CSR show **strong self-clustering**. On the
 off-diagonal panels, a curve below CSR means the two types are
 **segregated**.
 
+`correction = "border"` deals with *edge effects*. For a cell near the edge
+of the tissue, part of the circle of radius *r* lies outside the observed
+area, so its neighbor count is too low. Edge corrections adjust for this.
+Without them, every curve would bend down at large *r*.
+
 ### Nearest-neighbor distances (*G*)
+
+*K* accumulates over all distances up to *r*, so a strong pattern at short
+range can still show at 500 µm. *G* is more local. It only looks at each
+cell's single nearest neighbor of the other type, which makes it a good
+tool for questions about direct contact. We use a shorter distance range
+(up to 100 µm) and the Kaplan–Meier edge correction (`"km"`), which is the
+usual choice for *G*.
 
 ```{r}
 resG <- calcCrossMetricPerFov(spe,
@@ -209,6 +314,11 @@ resG <- calcCrossMetricPerFov(spe,
 plotCrossMetricPerFov(resG, theo = TRUE, correction = "km",
     x = "r", imageId = "sample_id")[[1]]
 ```
+
+A *G* curve that rises steeply at small *r* means most cells have a cell of
+the other type very close by. A curve that rises later than the CSR curve
+means the nearest cell of that type is usually farther away than chance
+would predict.
 
 ### Challenge 1: Do T cells reach the tumor? (8 min)
 
@@ -239,6 +349,23 @@ tumor cells than random placement would predict, i.e. relatively
 Remember that CSR ignores tissue structure (e.g. ducts, stroma), so treat the
 baseline as a reference, not as a "null biology".
 
+### Putting it together
+
+Treating cells as labeled points lets us ask whether a cell type is
+clustered, random or regularly spaced, by comparing its pattern with
+complete spatial randomness. Ripley's *K* does this by counting neighbors
+within each distance, and *G* by looking at nearest-neighbor distances.
+Cross-type versions ask the same of two cell types and show at which
+distances they attract or avoid each other. CSR ignores tissue structure
+and uneven cell density, so read departures from it as a description, not
+as proof of an interaction.
+
+[baddeley]: https://doi.org/10.1201/b19708
+[ripley]: https://doi.org/10.2307/3212829
+[spatstat]: https://doi.org/10.18637/jss.v012.i06
+[spatialfda]: https://doi.org/10.64898/2026.04.13.718197
+[osta-stats]: https://www.bioconductor.org/books/release/OSTA/pages/ind-spatial-statistics.html
+
 
 ## 4.3 Differential Spatial Patterns Across Samples
 
@@ -248,10 +375,36 @@ Within one sample, an SVG has a spatial pattern. Across conditions, we ask:
 **does the spatial pattern change?** For example, is a gene enriched in one
 tissue domain only after injury?
 
-`DESpace`'s `dsp_test()` handles this by pseudo-bulking counts per
+`DESpace`'s `dsp_test()` ([Cai et al., 2024][cai]; [Cai et al., 2025][despace2])
+handles this by pseudo-bulking counts per
 **sample × domain** and fitting an `edgeR` model with a condition × domain
 interaction. The **samples** are the replicates, not the spots. This is
-exactly the design principle from episode 1.2.
+exactly the design principle from episode 1.2. The OSTA chapter on
+[differential spatial patterns][osta-dsp] walks through the same analysis.
+
+A DSP is not the same as differential expression. A gene that goes up
+equally in every domain after injury is differentially expressed, but its
+spatial pattern has not changed. The interaction term picks out genes whose
+*differences between domains* change with condition, such as a gene that is
+enriched in one domain only at an early time point.
+
+### Why samples, not spots?
+
+It is tempting to treat every spot as an observation: thousands of spots
+per condition give tiny p-values. But spots from the same section are not
+independent. They share an animal, a tissue block, a slide and a processing
+day. Any difference between two sections, biological or technical, is
+shared by all their spots. Counting each spot as a replicate is
+**pseudo-replication**: it confuses "many measurements" with "many
+independent units", and reports differences between individual animals as
+differences between conditions.
+
+Pseudo-bulking solves this. Summing the counts of all spots in a sample ×
+domain combination gives one profile per sample per domain. The statistical
+model then sees as many replicates as there are samples, which is the honest
+number. In single-cell data, this pseudo-bulk approach controls false
+discoveries much better than treating cells as replicates
+([Squair et al., 2021][squair]).
 
 ### Data
 
@@ -280,6 +433,17 @@ spe
 table(spe$sample_id, spe$condition)
 ```
 
+The table shows the design: each condition (days post injury) has two
+samples. Stereo-seq is a sequencing-based platform like Visium, but with a
+much finer capture grid ([Chen et al., 2022][stereoseq]). Its coordinates are stored in `colData` as `sdimx`
+and `sdimy`, which is why the plotting code names them explicitly.
+
+The same Banksy domain labels are used in all six sections. This is a
+requirement for the test: domain 2 has to mean the same tissue region in
+every sample, or comparing it across conditions makes no sense. Domains for
+a DSP analysis should therefore be found jointly across samples, or matched
+between them.
+
 ```{r}
 plotCoords(spe, annotate = "Banksy_smooth", in_tissue = NULL,
     x_coord = "sdimx", y_coord = "sdimy", y_reverse = FALSE,
@@ -291,6 +455,10 @@ plotCoords(spe, annotate = "Banksy_smooth", in_tissue = NULL,
 ### Global DSP test
 
 Does a gene's pattern across **all** domains change with condition?
+
+The global test asks whether the condition × domain interaction is needed at
+all. In other words, does the gene's profile across domains differ between
+any of the time points? It does not say which domain changed.
 
 ```{r}
 dsp <- dsp_test(spe,
@@ -304,9 +472,19 @@ head(dsp_global, 3)
 table(dsp_global$FDR <= 0.05)
 ```
 
+The results are sorted by significance. Use the FDR column, which corrects
+for testing thousands of genes, to decide which genes have changed patterns.
+
 ### Domain-specific DSP test
 
 Which genes change their **enrichment in one particular domain**?
+
+`individual_dsp()` runs a separate test for each domain and asks whether
+the gene's expression in that domain, relative to the others, changes with
+condition.
+The result is a list with one table per domain, named by domain label. This
+tells us *where* a pattern change happens, which is usually what you want
+to report.
 
 ```{r}
 dsp_clu <- individual_dsp(spe,
@@ -352,6 +530,7 @@ nms <- colnames(log_cpm)
 dat <- data.frame(log_cpm = log_cpm[top_dsp, ],
     domain = sub(".*_", "", nms),
     day = as.numeric(sub("([0-9]+)DPI.*", "\\1", nms)))
+set.seed(1)   # geom_jitter() is random
 ggplot(dat, aes(factor(day), log_cpm, col = domain == "2")) +
     geom_jitter(width = 0.1, size = 2) +
     labs(x = "days post injury", col = "domain 2")
@@ -367,7 +546,24 @@ many thousands of spots. Power comes from **replication at the sample level**.
 More spots per sample sharpen each pseudo-bulk estimate but do not replace
 extra samples, and here the samples are sections, not independent animals.
 
+### Putting it together
+
+To test whether a gene's spatial pattern changes between conditions,
+`DESpace` sums the counts per sample and domain and fits an `edgeR` model
+with a condition × domain interaction. The global test finds genes whose
+profile across domains changes, and the domain-specific test shows which
+domain is responsible. Because the counts are pseudo-bulked, the replicates
+are samples, not spots. This avoids pseudo-replication but means that power
+depends on how many independent samples you have per condition. That makes
+it a design decision to settle before the experiment, not an analysis
+choice afterwards.
+
 [wei]: https://doi.org/10.1126/science.abp9444
+[cai]: https://doi.org/10.1093/bioinformatics/btae027
+[despace2]: https://doi.org/10.1101/2025.06.30.662268
+[squair]: https://doi.org/10.1038/s41467-021-25960-2
+[stereoseq]: https://doi.org/10.1016/j.cell.2022.04.003
+[osta-dsp]: https://www.bioconductor.org/books/release/OSTA/pages/mult-diff-spatial-patterns.html
 
 
 ## 4.4 Differential Colocalization
@@ -379,16 +575,41 @@ cohort, we want to know whether colocalization **differs between
 conditions**. As in 4.3, the inference must respect the hierarchy:
 cells are nested in images, and images are nested in patients.
 
-[`spicyR`][spicyr] computes a *K*-function-based colocalization statistic
-for every pair of cell types in every image. It then tests for condition
+Pooling all cells from all images would let a single large image, or a
+patient with many images, dominate the result. It would also treat
+differences between patients as differences between conditions, the same
+pseudo-replication problem as in 4.3. The fix is the same too: summarize
+each image first, then compare conditions using those summaries.
+
+[`spicyR`][spicyr] ([Canete et al., 2022][canete]) computes a
+*K*-function-based colocalization statistic for every pair of cell types in
+every image. It then tests for condition
 differences with (mixed) linear models, weighting images by their
 reliability.
+
+For one image and one pair of cell types (A → B), the statistic asks whether
+there are more B cells near A cells than random placement would give,
+averaged over a range of distances. A positive value means A and B are
+colocalized, and a negative value means they avoid each other. Each image
+then contributes one number per pair. Images with few cells of either type
+give noisy numbers, so they get less weight in the model. When you tell
+`spicy()` which patient each image came from (its `subject` argument), it
+adds a random effect per patient, so that images from the same patient are
+not counted as independent. Without `subject`, every image is treated as
+an independent sample, which is pseudo-replication again.
 
 ### Data
 
 Imaging mass cytometry (IMC) of human pancreas from donors who are
 non-diabetic, at type 1 diabetes onset, or with long-duration disease
-([Damond et al., 2019][damond]). Six patients, many images each.
+([Damond et al., 2019][damond]). Six patients, many images each. This
+episode follows the OSTA chapter on
+[differential colocalization][osta-dcoloc].
+
+IMC measures proteins, not RNA, with metal-tagged antibodies. We use it here
+because colocalization methods only need cell positions and cell type
+labels. They work the same way on Xenium, CosMx, IMC or any other platform
+that gives you labeled cells.
 
 ```{r}
 library(SpatialExperiment)
@@ -406,26 +627,46 @@ table(spe$patient_id, spe$patient_stage)
 length(unique(spe$image_name))
 ```
 
+The table shows the hierarchy: two patients per stage, each contributing
+images. Setting the factor levels puts `Non-diabetic` first, which makes it
+the baseline that the other stages are compared with.
+
 ### Test
 
-To save time, we drop a few abundant cell types.
+To save time, we drop a few abundant cell types. The number of pairs grows
+with the square of the number of cell types, and abundant types make each
+image's computation slower.
+
+`subject = "patient_id"` tells `spicy()` which images belong to the same
+patient, so patients, not images, are the units of the test. (The OSTA
+chapter's version of this call leaves `subject` out.) `window = "square"`
+tells `spicy()` that each image is a square region of interest. It needs the observation window to correct for edge effects, as in
+4.2.
 
 ```{r}
 ids <- setdiff(levels(spe$cell_type),
     c("endothelial", "alpha", "acinar", "ductal", "unknown"))
 .spe <- spe[, spe$cell_type %in% ids]
+set.seed(1)
 
 res <- spicy(
     cells = .spe,
     condition = "patient_stage",
     imageID = "image_name",
     cellType = "cell_type",
+    subject = "patient_id",
     window = "square",
     cores = 4)
 
 head(topPairs(res))
 signifPlot(res)
 ```
+
+`topPairs()` lists the cell type pairs with the strongest evidence for a
+change between stages, with the estimated change and its p-value.
+`signifPlot()` shows every pair at once as a heatmap of the direction and
+significance of the change relative to the baseline stage. Check its legend
+for which way each color goes.
 
 ### Challenge 1: Cytotoxic T cells and beta cells (7 min)
 
@@ -454,7 +695,33 @@ cells, set the strength of the evidence.
 
 `spatialFDA` (episode 4.2) can also test whole *K* or *G* curves between
 conditions, using functional additive models (`crossSpatialInference()`).
-This shows *at which distances* colocalization changes. See OSTA Chapter 36.
+This shows *at which distances* colocalization changes
+([Emons et al., 2026][spatialfda]). See the OSTA chapter on
+[differential colocalization][osta-dcoloc].
+
+### Putting it together
+
+To ask whether two cell types sit closer together in disease than in
+health, compute a colocalization statistic for each pair of cell types in
+each image, then compare those image-level values between conditions. This
+is what `spicyR` does, weighting images by how reliable their values are and
+modeling patients as random effects so that the hierarchy of cells within
+images within patients is respected. As in 4.3, the strength of the evidence
+comes from the number of patients, not the number of cells.
+
+### spicyR versions
+
+This episode describes `spicyR` as released with Bioconductor 3.23. Newer
+versions change the default statistic (`method = "cell"`): for each image,
+it compares the fraction of cells of one type that lie within 50 µm of a cell
+of the other type with its expectation under random labelling. Images are
+then combined within patients by a frailty GEE, with patients as the units.
+The design logic is the same, and `subject` is still how you tell the
+model which images belong together. Check `?spicy` for the version you have
+installed.
 
 [spicyr]: https://bioconductor.org/packages/spicyR
 [damond]: https://doi.org/10.1016/j.cmet.2018.11.014
+[canete]: https://doi.org/10.1093/bioinformatics/btac268
+[osta-dcoloc]: https://www.bioconductor.org/books/release/OSTA/pages/mult-diff-colocalization.html
+[spatialfda]: https://doi.org/10.64898/2026.04.13.718197

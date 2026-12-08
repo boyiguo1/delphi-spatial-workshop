@@ -3,6 +3,8 @@
 
     python3 code/make_notebooks.py            # run from the lesson root
 
+Episodes may be .md or .Rmd; chunks with eval=FALSE stay unevaluated and
+include=FALSE chunks (rendering setup) are left out.
 Writes notebooks/module-<N>.qmd (exercise chunks left empty) and
 notebooks/module-<N>-solutions.qmd (solutions included). Episode order comes
 from config.yaml; an episode belongs to module N if its file name starts
@@ -22,6 +24,8 @@ MODULES = {
 }
 DROP = {"questions", "objectives", "keypoints", "instructor", "prereq"}
 DIV = re.compile(r"^:{3,}\s*([A-Za-z]+)?\s*$")
+# R chunk fence: ```r (Markdown) or ```{r, opts} (R Markdown)
+RCHUNK = re.compile(r"^```(?:r|\{r\b(.*)\})$")
 
 
 def episode_order():
@@ -47,23 +51,31 @@ def convert(path, solutions):
     stack = []           # open fenced-div classes
     in_code = False
     pending_opt = False
+    skip_chunk = False   # include=FALSE chunks (rendering setup) are dropped
     for line in body.splitlines():
         # code fences
         if line.startswith("```"):
-            show = not hidden(stack, solutions)
             if not in_code:
                 in_code = True
-                fence = "```{r}" if line.strip() == "```r" else line
-                pending_opt = fence == "```{r}"
+                rchunk = RCHUNK.match(line.strip())
+                skip_chunk = bool(rchunk) and bool(
+                    re.search(r"include\s*=\s*FALSE", rchunk.group(1) or ""))
+                show = not hidden(stack, solutions) and not skip_chunk
+                fence = "```{r}" if rchunk else line
+                pending_opt = bool(rchunk)
                 if show:
                     out.append(fence)
+                    # knitr chunk options (Rmd) -> Quarto cell options
+                    if rchunk and re.search(r"eval\s*=\s*FALSE", rchunk.group(1) or ""):
+                        out.append("#| eval: false")
+                        pending_opt = False
             else:
                 in_code = False
-                if show:
+                if not hidden(stack, solutions) and not skip_chunk:
                     out.append("```")
             continue
         if in_code:
-            if not hidden(stack, solutions):
+            if not hidden(stack, solutions) and not skip_chunk:
                 if pending_opt and line.startswith("# NOT RUN"):
                     out.append("#| eval: false")
                 out.append(line)

@@ -1,0 +1,346 @@
+---
+title: '2.4 Spatial Domains and Marker Genes'
+teaching: 11
+exercises: 10
+---
+
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
+:::::::::::::::::::::::::::::::::::::: questions
+
+- How do I find spatial domains, i.e. regions with shared expression
+  profiles?
+- How does spatially-aware clustering differ from standard clustering?
+- Which genes define each domain, and which genes follow the domain
+  structure?
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: objectives
+
+- Run spatially-aware clustering with `BayesSpace`.
+- Compare spatial domains with non-spatial clusters and the manual
+  annotation.
+- Score marker genes for each domain.
+- Test which genes vary across domains with `DESpace`.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+A **spatial domain** is a region of tissue whose spots share an expression
+profile, such as a cortical layer, a tumor region or a lymphoid follicle.
+Finding domains is often the first biological result from a Visium
+experiment, and the domains frame many downstream questions: which genes
+differ between regions, which cell types live where, and how regions change
+between conditions.
+
+In scRNA-seq, clustering groups cells into cell types. A Visium spot is a
+small mixture of cells, so clustering spots tends to group *regions* rather
+than cell types. Spatial data also give us something scRNA-seq does not:
+neighboring spots are likely to be in the same region. This episode compares
+a clustering method that uses this information with one that does not, and
+then finds the genes that define each domain and the genes whose
+expression follows the domains.
+
+## Setup
+
+```{r, message=FALSE, warning=FALSE}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+library(scrapper)
+library(BayesSpace)
+library(DESpace)
+
+set.seed(100)
+ws_data <- Sys.getenv("WS_DATA")
+spe <- readRDS(file.path(ws_data, "m2_dlpfc_pca.rds"))  # normalized + PCA
+```
+
+## Spatially-aware clustering with BayesSpace
+
+[`BayesSpace`][bayesspace] ([Zhao et al., 2021][zhao]) clusters spots with a
+Bayesian model whose prior encourages **neighboring spots to share a
+label**. The result is smoother,
+more contiguous domains than you get from clustering on expression alone.
+
+```{r}
+set.seed(100)
+.spe <- spatialPreprocess(spe, skip.PCA = TRUE)       # reuse our PCs
+.spe <- spatialCluster(.spe, nrep = 1000, burn.in = 100, q = 10, d = 20)
+spe$BayesSpace <- factor(.spe$spatial.cluster)
+table(spe$BayesSpace)
+```
+
+The key arguments:
+
+- `skip.PCA = TRUE` tells BayesSpace to reuse the PCs from 2.3 instead of
+  computing its own.
+- `d = 20` uses the first 20 PCs.
+- `q = 10` is the number of domains. BayesSpace does not choose it for you.
+  We ask for a few more than the seven annotated regions (six layers plus
+  white matter), so that the method can split regions if the data support
+  it.
+- `nrep` and `burn.in` control the MCMC sampler: 1,000 iterations, of which
+  the first 100 are discarded. More iterations give more stable labels but
+  take longer. The BayesSpace defaults are 50,000 iterations with a burn-in
+  of 1,000, and the authors recommend at least 10,000. We follow the
+  [OSTA clustering chapter][osta-clust] and use 1,000 to save time. Use more
+  in a real analysis.
+
+BayesSpace works on a copy of the object (`.spe`). We copy only the labels
+back into `spe`.
+
+:::::::::::::::::::::::::::::::::::::::::: instructor
+
+`spatialCluster()` with `nrep = 1000` takes about 1–3 minutes per session.
+If the room is behind, or the timing test was slow, have everyone load the
+result instead:
+
+```{r, eval=FALSE}
+spe <- readRDS(file.path(ws_data, "m2_dlpfc_cl.rds"))
+```
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+```{r, fig.width=10, fig.height=5}
+plotCoords(spe, annotate = "ground_truth", pal = "libd_layer_colors") +
+    ggtitle("Manual annotation") |
+plotCoords(spe, annotate = "BayesSpace", pal = unname(pals::trubetskoy())) +
+    ggtitle("BayesSpace (q = 10)")
+
+table(spe$BayesSpace, spe$ground_truth, useNA = "ifany")
+```
+
+Cluster numbers are arbitrary, so compare by shape, not by color. In the
+cross-tabulation, each row is a BayesSpace domain and each column a manually
+annotated layer. A domain that matches a layer well has most of its spots in
+one column. Expect some domains to split a layer and some to straddle the
+boundary between two. The manual annotation is itself a judgment call, so
+treat it as a reference, not as the truth.
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## An alternative: Banksy
+
+BayesSpace is one of many spatially-aware clustering methods, and they use
+space in different ways. BayesSpace puts space into the **labels**: its
+prior pushes neighboring spots towards the same domain. [`Banksy`][banksy]
+([Singhal et al., 2024][banksy-paper]) puts space into the **features**:
+each spot's expression is augmented with the average expression of its
+neighbors (and optionally a local gradient), and the result is clustered
+with an ordinary graph-based method such as Leiden. The parameter `lambda`
+sets how much weight the neighbors get:
+
+- small `lambda` (≈ 0.2): clusters follow **cell types**, refined by context;
+- large `lambda` (≈ 0.8): clusters follow **spatial domains**.
+
+Because Banksy needs no MCMC, it scales to hundreds of thousands of bins or
+cells. You will use it twice later on: on Visium HD bins in the 2.6 demo,
+and on Xenium cells in 3.3, where it is compared with non-spatial Leiden
+clustering. For Visium data like ours, run it with a large `lambda` to get
+domains. The [OSTA clustering chapter][osta-clust] shows both methods, and
+[Panwar et al. (2026)][panwar] review the assumptions behind 47 such methods
+(see Further reading below).
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 1: Does spatial information help? (7 min)
+
+Cluster the same PCs **without** spatial information, using a shared
+nearest-neighbor graph and Leiden ([Traag et al., 2019][leiden]):
+
+```{r}
+set.seed(100)
+spe <- clusterGraph.se(spe, num.neighbors = 20, method = "leiden",
+    resolution = 0.5, reddim.type = "PCA", output.name = "Leiden")
+```
+
+Then plot `Leiden` next to `BayesSpace`. Which result looks more like the
+manually annotated layers, and why?
+
+:::::::::::::::: solution
+
+```{r, fig.width=10, fig.height=5}
+plotCoords(spe, annotate = "Leiden", pal = unname(pals::trubetskoy())) +
+    ggtitle("Leiden (non-spatial)") |
+plotCoords(spe, annotate = "BayesSpace", pal = unname(pals::trubetskoy())) +
+    ggtitle("BayesSpace")
+table(spe$Leiden, spe$ground_truth)
+```
+
+Leiden clusters capture the main expression differences, but they tend to be
+"salt-and-pepper": neighboring spots often get different labels. BayesSpace's
+spatial prior smooths labels across neighbors, so its domains are more
+contiguous and line up better with the cortical layers. The cost is a
+stronger model assumption: small or thin structures can get smoothed away.
+
+:::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Marker genes
+
+`scoreMarkers.se()` compares each domain against all others and returns
+effect sizes (e.g. Cohen's *d*) for every gene.
+
+A domain is only useful if we can say what it is, and marker genes are how we
+do that. For each domain, every gene gets an effect size in each pairwise
+comparison with another domain. `cohens.d.min.rank` is the gene's best rank
+across those comparisons. Keeping genes with a min-rank of 2 or less means
+"among the top two genes that separate this domain from at least one other
+domain". This gives a short, informative list across all domains.
+
+The heatmap shows the average log-expression of those genes in each domain.
+`scale = "column"` standardizes each gene, so the colors show *where* a gene
+is relatively high, not how highly it is expressed overall.
+
+```{r, fig.width=10, fig.height=5}
+mgs <- scoreMarkers.se(spe, groups = spe$BayesSpace)
+top <- lapply(mgs, \(df) rownames(df)[df$cohens.d.min.rank <= 2])
+top <- unique(unlist(top))
+length(top)
+
+# average expression per domain, as a heatmap
+pbs <- aggregateAcrossCells.se(spe[top, ],
+    factors = spe$BayesSpace, assay.type = "logcounts")
+means <- t(t(assay(pbs, "sums")) / pbs$counts)
+mtx <- t(means)
+colnames(mtx) <- rowData(pbs)$gene_name
+pheatmap(mtx, scale = "column")
+```
+
+## Genes that follow the domains: `DESpace`
+
+Marker scoring asks "what makes *this* domain different from the others?".
+A related question is "which genes have expression that follows the domain
+structure at all?". These are spatially variable genes (SVGs), as in 2.3,
+but found with a **domain-based** method: instead of using the coordinates
+directly, it uses the spatial domains as a summary of space.
+
+[`DESpace`][despace] ([Cai et al., 2024][cai]) fits a count model (from
+`edgeR`) for each gene with the domain label as the explanatory variable,
+and tests whether the domains explain the gene's expression. A gene whose
+expression is flat across domains is not significant. A gene that is high in
+one domain and low elsewhere is. Unlike `nnSVG`, it is fast and works on all
+spots.
+
+```{r}
+res <- svg_test(spe, cluster_col = "BayesSpace")
+res_DESpace <- res$gene_results
+head(res_DESpace)
+table(res_DESpace$FDR <= 0.05)
+```
+
+Results are sorted by significance, so the first rows are the top genes.
+Expect many more significant genes than `nnSVG` found in 2.3. `DESpace` uses
+all spots, and with thousands of spots even modest differences between
+domains are significant. Rank and effect size are more informative than the
+number of genes below an FDR cut-off.
+
+The two tools complement each other. `scoreMarkers.se()` gives pairwise
+effect sizes, so it tells you **what each domain is**. `DESpace` gives one
+test per gene across all domains, so it tells you **which genes follow the
+domain structure**. The same test, extended to several samples, returns in
+4.3 to find genes whose spatial pattern changes between conditions.
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## Domain-based or label-free?
+
+A **domain-based** test such as `DESpace` is fast and easy to interpret
+("this gene is higher in layer 3"), but it is only as good as the domains.
+If the domains came from clustering the same data, genes that drove the
+clustering are bound to differ between domains, so the test partly confirms
+its own input. The same caveat applies to marker genes. Use it when you
+trust your domains, either from a manual annotation or from a clustering you
+have checked.
+
+A **label-free** test such as `nnSVG` (2.3) does not depend on a clustering
+choice and can find gradients or patterns *within* a domain, which a
+between-domain test cannot see. The cost is computing time.
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 2: Plot the top domain-associated genes (3 min)
+
+Take the top 3 genes from `DESpace` (first rows of `res_DESpace`) and plot
+their `logcounts` in space. `DESpace` reports Ensembl IDs in `gene_id`, so
+convert them to symbols first. Do their patterns match the BayesSpace
+domains? Are any of them also among the top `nnSVG` genes from 2.3?
+
+:::::::::::::::: solution
+
+```{r, fig.width=12, fig.height=4.5}
+idx <- match(res_DESpace$gene_id[1:3], rowData(spe)$gene_id)
+top_ds <- rowData(spe)$gene_name[idx]
+
+lapply(top_ds, \(g) plotCoords(spe, annotate = g, feature_names = "gene_name",
+    assay_name = "logcounts", point_size = 1/3) + ggtitle(g)) |>
+    wrap_plots(nrow = 1) &
+    scale_color_gradientn(colors = pals::parula())
+```
+
+The top `DESpace` genes show sharp differences between domains, typically
+white matter vs. gray matter (*MBP*, *PLP1*, *MOBP*) or neuron-rich layers
+(*SNAP25*, *NRGN*). There is usually strong overlap with the top `nnSVG`
+genes, because the cortical layers dominate both rankings. `DESpace`
+inherits any errors in the BayesSpace domains, while `nnSVG` can also pick
+up gradients that cut across them.
+
+:::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+Spatial domains are found by clustering spots on their expression profiles.
+Standard graph-based clustering (Leiden) uses expression only and tends to
+give patchy labels. Spatially-aware methods such as BayesSpace add a prior
+that neighboring spots share a label, which gives contiguous domains that
+match anatomy more closely. The trade-off is that a strong smoothing prior
+can erase small or thin structures. Marker genes, summarized in a heatmap
+and checked with spatial plots, turn numbered domains into regions you can
+name. `DESpace` turns the domains into a test for spatially variable genes:
+fast and interpretable, but only as good as the domains.
+
+## Further reading
+
+- [Panwar et al. (2026)][panwar], *Principles and assumptions underlying
+  domain detection in spatial transcriptomics* (*Nature Genetics*). A
+  review of 47 spatial-omics clustering methods: what each assumes about
+  tissue, which data types it suits, and a decision tree for choosing one.
+- The [OSTA clustering chapter][osta-clust], with worked examples of
+  spatially-aware clustering in Bioconductor.
+
+::::::::::::::::::::::::::::::::::::: keypoints
+
+- Spatial domains are groups of spots with similar expression *and*
+  locations.
+- Spatially-aware clustering (BayesSpace, Banksy and others; see the
+  [OSTA clustering chapter][osta-clust]) gives more
+  contiguous domains than non-spatial graph clustering.
+- Marker scoring and spatial plots show what each domain is.
+- `DESpace` finds genes that vary across domains; it is fast but inherits
+  any errors (and circularity) in the domain labels.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+[bayesspace]: https://bioconductor.org/packages/BayesSpace
+[zhao]: https://doi.org/10.1038/s41587-021-00935-2
+[osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html
+[leiden]: https://doi.org/10.1038/s41598-019-41695-z
+[banksy]: https://bioconductor.org/packages/Banksy
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[panwar]: https://doi.org/10.1038/s41588-026-02812-7
+[despace]: https://bioconductor.org/packages/DESpace
+[cai]: https://doi.org/10.1093/bioinformatics/btae027

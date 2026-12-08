@@ -1,0 +1,238 @@
+---
+title: '2.5 Cell-type Deconvolution'
+teaching: 8
+exercises: 4
+---
+
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
+:::::::::::::::::::::::::::::::::::::: questions
+
+- A Visium spot contains several cells. Which cell types are in it?
+- What do I need to run deconvolution?
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::: objectives
+
+- Explain reference-based deconvolution.
+- Read RCTD cell-type proportions into a `SpatialExperiment` and map them.
+- Sanity-check deconvolution against a pathology annotation.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Why deconvolve?
+
+A Visium spot is 55 µm wide, while a typical immune cell is about 10 µm. Each
+spot's counts are therefore a **mixture** of several cells.
+**Reference-based deconvolution** estimates the proportion of each cell type
+per spot. It uses an annotated single-cell (or single-nucleus) reference from
+the same tissue.
+
+![A Visium spot (purple, 55 µm) over H&E; spot centers are 100 µm apart (yellow); an immune cell is about 10 µm (cyan). Figure from OSTA, CC BY 4.0.](fig/seq-deconvolution.png){alt="H&E image of breast tissue with a Visium spot outlined, showing that one spot covers many cells."}
+
+We use a human breast cancer Visium section with a matched Chromium
+scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
+**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
+OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
+overview of 18 other methods.
+
+Deconvolution complements the spatial domains from 2.4. A domain tells you
+that a set of spots is similar. Deconvolution tells you what those spots are
+made of: for example, 60% tumor cells, 30% stroma and 10% T cells. To run it
+you need two inputs that share genes: the spot-level counts, and a
+single-cell reference whose cells are already labeled by cell type. The
+reference is the most important choice you make, because the method can
+only find cell types that are in it.
+
+## Setup
+
+```{r, message=FALSE, warning=FALSE}
+library(SpatialExperiment)
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+library(pheatmap)
+
+ws_data <- Sys.getenv("WS_DATA")
+vis <- readRDS(file.path(ws_data, "m2_breast_vis.rds"))   # Visium, post-QC
+sce <- readRDS(file.path(ws_data, "m2_breast_ref.rds"))   # Chromium reference
+table(sce$Annogrp)
+table(vis$anno)                                            # pathology annotation
+```
+
+`sce` is the reference: one column per cell, with cell type labels in
+`Annogrp`. `vis` is the Visium section, with a pathologist's annotation of
+regions in `anno`. We use the annotation only to check the result at the
+end, not as input. Before running deconvolution, check that the reference
+labels cover the cell types you expect in the tissue.
+
+## Running RCTD
+
+This is the code that produced the checkpoint. RCTD takes several minutes,
+so **don't run it now**. Load the saved weights below instead.
+
+RCTD first learns an average expression profile for each cell type from the
+reference. It then models each spot's counts as a weighted mix of those
+profiles, and estimates the weights. It also estimates a gene-specific
+*platform effect*, because the same gene is captured with different
+efficiency by Chromium and by Visium. `rctd_mode = "full"` allows any number
+of cell types per spot, which suits large Visium spots. The `doublet` mode
+allows at most two cell types per spot and the `multi` mode a small fixed
+number. These suit finer-resolution data, such as Visium HD bins.
+
+The raw weights are rescaled so that each spot's proportions sum to 1.
+
+```{r, eval=FALSE}
+# NOT RUN in the workshop (takes several minutes; results are in the checkpoint)
+library(spacexr)
+rctd_data <- createRctd(vis, sce, cell_type_col = "Annogrp")
+res <- runRctd(rctd_data, max_cores = 4, rctd_mode = "full")
+ws <- assay(res)
+ws <- sweep(ws, 2, colSums(ws), `/`)          # proportions sum to 1
+ws_rctd <- data.frame(t(as.matrix(ws)))
+```
+
+```{r}
+ws_rctd <- readRDS(file.path(ws_data, "m2_breast_rctd_weights.rds"))
+round(head(ws_rctd), 2)
+
+# add proportions to colData
+colData(vis)[names(ws_rctd)] <- ws_rctd[colnames(vis), ]
+```
+
+Each row of `ws_rctd` is a spot and each column a cell type. Adding the
+proportions as `colData` columns means we can plot them like any other spot
+annotation. The indexing `ws_rctd[colnames(vis), ]` makes sure the rows are
+matched to spots by barcode, not by position.
+
+## Map the proportions
+
+One map per cell type shows where each one is estimated to be. The color
+scale is fixed from 0 to 1 in every panel, so the panels can be compared
+directly. Look for cell types that occupy plausible regions: tumor cells
+in compact nests, stroma between them, and immune cells concentrated in a
+few areas rather than spread evenly.
+
+```{r, fig.width=12, fig.height=8}
+cts <- names(ws_rctd)
+lapply(cts, \(ct) plotCoords(vis, annotate = ct, point_size = 0.3) + ggtitle(ct)) |>
+    wrap_plots(nrow = 3) &
+    scale_color_gradientn(colors = pals::jet(), limits = c(0, 1)) &
+    theme(legend.key.width = unit(0.5, "lines"))
+```
+
+::::::::::::::::::::::::::::::::::::: challenge
+
+## Challenge 1: Does deconvolution agree with pathology? (4 min)
+
+1. Give each spot the label of its **most abundant** cell type, stored as
+   `vis$RCTD`.
+2. Cross-tabulate `vis$RCTD` against the pathology annotation `vis$anno`.
+   Do the tumor-dominated spots fall in the tumor regions?
+
+:::::::::::::::: solution
+
+```{r, fig.width=10, fig.height=5}
+ids <- names(ws_rctd)[apply(ws_rctd, 1, which.max)]
+names(ids) <- rownames(ws_rctd)
+vis$RCTD <- factor(ids[colnames(vis)])
+
+round(prop.table(table(vis$anno, vis$RCTD), 2), 2)
+plotCoords(vis, annotate = "anno", pal = unname(pals::trubetskoy())) |
+    plotCoords(vis, annotate = "RCTD", pal = unname(pals::trubetskoy()))
+```
+
+`stromal` dominates the vote: in OSTA, more than half of the spots have a
+stromal proportion above 50%. Spots voted `DCIS1`, `DCIS2` or `tumor` agree
+well with the annotated DCIS and invasive tumor regions.
+
+Stromal signal is broad, so rare types such as immune cells never "win" the
+vote. Drop `stromal` and vote again:
+
+```{r}
+ws_ns <- ws_rctd[, names(ws_rctd) != "stromal"]
+ids_ns <- names(ws_ns)[apply(ws_ns, 1, which.max)]
+names(ids_ns) <- rownames(ws_ns)
+vis$RCTD_no_stroma <- factor(ids_ns[colnames(vis)])
+round(prop.table(table(vis$anno, vis$RCTD_no_stroma), 2), 2)
+```
+
+Now spots voted `T` fall almost entirely in the annotated immune regions.
+The proportions carry more information than any single label.
+
+:::::::::::::::::::::::::
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+:::::::::::::::::::::::::::::::::::::::::: callout
+
+## Practical tips
+
+- The reference should come from the **same tissue** and, ideally, the same
+  condition, with the cell types you expect.
+- Coarse labels (e.g. "T cells", not 12 T cell subtypes) are estimated more
+  reliably.
+- RCTD and CARD ([Ma & Zhou, 2022][card]) are two widely used methods. The
+  OSTA chapter on [deconvolution][osta-deconv] covers both.
+- No method wins everywhere. Independent benchmarks rank RCTD,
+  cell2location and CARD among the best, but performance drops for very
+  abundant or very rare cell types. See **Further reading** below before
+  choosing a method for your own data.
+
+::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+A Visium spot is a mixture of several cells, and reference-based
+deconvolution estimates how much of each cell type it contains. To run it you
+need an annotated single-cell reference from the same tissue that contains
+the cell types you expect. A method such as RCTD then models each spot as a
+mix of the reference profiles. The output is a table of proportions that
+you can map, summarize by region, and check against histology. Challenge 1
+shows that the proportions are more informative than a single "winning"
+label per spot.
+
+## Further reading
+
+The OSTA chapter on [deconvolution][osta-deconv] is the starting point: it
+runs RCTD and CARD on this dataset, groups 18 methods by algorithm
+(probabilistic, NMF-based, graph-based, optimal transport, deep learning),
+and points to three independent comparisons of methods:
+
+- **Benchmark:** [Li et al. (2023)][li-bench], *Nature Communications*.
+  18 methods, 50 real and simulated datasets. CARD, cell2location and
+  Tangram performed best, and the paper gives a decision tree for choosing
+  a method.
+- **Benchmark:** [Sang-aram et al. (2024)][spotless], *eLife*
+  ("Spotless"). 11 methods on 63 synthetic, 3 gold-standard and 2 real
+  datasets. cell2location and RCTD performed best, but a simple regression
+  model beat almost half of the dedicated methods, and all methods
+  struggled when cell types were very abundant or very rare. The Nextflow
+  pipeline lets you benchmark methods on your own data.
+- **Review:** [Gaspard-Boulinc et al. (2025)][gaspard], *Nature Reviews
+  Genetics*. Compares the capabilities of current methods, with a
+  continuously updated interactive table to help with method selection.
+
+::::::::::::::::::::::::::::::::::::: keypoints
+
+- Visium spots are mixtures, and deconvolution estimates cell-type proportions
+  per spot.
+- Reference-based methods (RCTD, CARD) need an annotated single-cell reference
+  from the same tissue.
+- Check deconvolution against histology or pathology annotations.
+
+::::::::::::::::::::::::::::::::::::::::::::::::
+
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[spacexr]: https://bioconductor.org/packages/spacexr
+[cable]: https://doi.org/10.1038/s41587-021-00830-w
+[card]: https://doi.org/10.1038/s41587-022-01273-7
+[osta-deconv]: https://www.bioconductor.org/books/release/OSTA/pages/seq-deconvolution.html
+[li-bench]: https://doi.org/10.1038/s41467-023-37168-7
+[spotless]: https://doi.org/10.7554/eLife.88431
+[gaspard]: https://doi.org/10.1038/s41576-025-00845-y

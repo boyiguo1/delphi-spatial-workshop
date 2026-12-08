@@ -4,6 +4,12 @@ teaching: 10
 exercises: 10
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - How do I cluster hundreds of thousands of cells from a targeted panel?
@@ -19,9 +25,16 @@ exercises: 10
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+With clean cells in hand, the next step is to group them by type. This is
+closer to scRNA-seq than to Visium: each observation is one cell, so clusters
+can correspond to cell types, not tissue regions. Two things differ from a
+typical scRNA-seq analysis. There are far more cells, well over 100,000 in
+this section, so every step must scale. And we know where every cell is, so
+we can choose whether clustering should use that information.
+
 ## Setup
 
-```r
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -39,15 +52,31 @@ dim(spe)
 With a targeted panel, we use **all** panel genes for PCA. There is no HVG
 step.
 
-```r
+```{r}
+set.seed(20000229)
 spe <- normalizeRnaCounts.se(spe)
 spe <- runPca.se(spe, features = rownames(spe), number = 20)
 reducedDimNames(spe) <- "PCA_tx"
 ```
 
+Normalization is the same library size normalization as in 2.3. HVG
+selection exists to throw out uninformative genes, but every gene on a
+targeted panel was chosen because it is informative, so we keep them all.
+With only a few hundred genes, 20 PCs capture most of the structure. We name
+the result `PCA_tx` (expression only) to keep it apart from the Banksy PCs
+later.
+
 ## Leiden clustering on expression
 
-```r
+This is the standard scRNA-seq approach. Build a graph that connects each
+cell to its most similar cells in PCA space, weight the edges by how many
+neighbors two cells share (`jaccard`), and find densely connected groups
+with the Leiden algorithm ([Traag et al., 2019][leiden]). `resolution` controls how many clusters you get:
+higher values give more, smaller clusters. Leiden never sees the
+coordinates.
+
+```{r}
+set.seed(20000229)
 spe <- clusterGraph.se(spe,
     method = "leiden", resolution = 0.7,
     output.name = "Leiden", reddim.type = "PCA_tx",
@@ -65,33 +94,50 @@ session. If the timing test was slower, skip ahead: everyone loads
 
 ## Banksy: expression + neighborhood
 
-[`Banksy`][banksy] augments each cell's expression with the **average
-expression of its spatial neighbors** (and a gradient term). The parameter
-`lambda` sets the mix:
+[`Banksy`][banksy] ([Singhal et al., 2024][banksy-paper]) augments each cell's
+expression with the **average expression of its spatial neighbors**, and
+optionally a gradient term. The parameter `lambda` sets the mix. The Banksy
+authors recommend these values for high-resolution platforms such as Xenium
+([parameter guide][banksy-params]):
 
 - small `lambda` (≈ 0.2): clusters ≈ **cell types**, refined by context.
 - large `lambda` (≈ 0.8): clusters ≈ **spatial domains** (tissue regions).
 
+You saw Banksy on Visium HD bins in 2.6. Here it works on cells. The
+optional gradient term, called the azimuthal Gabor filter (AGF) and turned
+on with `compute_agf = TRUE`, records whether expression changes across a
+cell's neighborhood, for example at the boundary between tumor and stroma.
+The code below uses the neighborhood mean only. We use `lambda = 0.2`,
+because the goal in this episode is cell types. After `computeBanksy()`
+builds the augmented features, the rest is the same PCA and Leiden
+clustering as above.
+
 `computeBanksy()` on the full dataset takes several minutes, so we **load the
 result** from the checkpoint. This is the code that produced it:
 
-```r
+```{r, eval=FALSE}
 # NOT RUN in the workshop (takes several minutes; results are in the checkpoint)
 library(Banksy)
+set.seed(20000229)
 spe <- computeBanksy(spe, assay_name = "logcounts")
 spe <- runBanksyPCA(spe, npcs = 20, lambda = 0.2)
 # ... then clusterGraph.se() on the Banksy PCs, as above, with output.name = "Banksy"
 ```
 
-```r
+```{r}
 spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
 reducedDimNames(spe)          # PCA_tx (expression) and PCA_sp (Banksy)
 table(spe$Leiden, spe$Banksy)
 ```
 
+The cross-tabulation shows how the two clusterings relate. Rows are Leiden
+clusters and columns are Banksy clusters. Most of each row should fall in
+one column. With a low `lambda`, Banksy changes the labels of a minority of
+cells rather than reorganizing the clusters.
+
 ## Compare in space
 
-```r
+```{r, fig.width=12, fig.height=4.5}
 lapply(c("Label", "Leiden", "Banksy"), \(.)
     plotCoords(spe, annotate = ., point_size = 0.1) + ggtitle(.)) |>
     wrap_plots(nrow = 1) &
@@ -99,8 +145,14 @@ lapply(c("Label", "Leiden", "Banksy"), \(.)
     scale_color_manual(values = unname(pals::trubetskoy()))
 ```
 
-`Label` is the published cell-type annotation for this dataset (from 10x
-Genomics). We use it as a reference.
+`Label` is the published cell-type annotation for this dataset
+([Janesick et al., 2023][janesick]). We use it as a reference. The steps in
+this episode follow the OSTA chapter on
+[intermediate processing][osta-imgproc].
+
+At this scale, the three maps look broadly similar. The main tissue
+compartments, tumor, stroma and immune infiltrates, appear in all three.
+The differences are in the details, which is why Challenge 1 zooms in.
 
 ::::::::::::::::::::::::::::::::::::: challenge
 
@@ -116,7 +168,7 @@ and compare `Leiden` and `Banksy` there:
 
 :::::::::::::::: solution
 
-```r
+```{r, fig.width=10, fig.height=5}
 xy <- spatialCoords(spe)
 in_box <- xy[, 1] > 2000 & xy[, 1] < 3000 & xy[, 2] > 2000 & xy[, 2] < 3000
 roi <- spe[, in_box]
@@ -136,6 +188,16 @@ expression is ambiguous get pulled toward their neighbors' label. Raise
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+## Putting it together
+
+Clustering hundreds of thousands of cells from a targeted panel uses the
+scRNA-seq toolkit with two simplifications: no HVG step, and fewer PCs.
+Graph-based Leiden clustering then scales to the full dataset. Banksy adds
+each cell's neighborhood to its features. With a small `lambda` this gives
+cell-type clusters that are smoother at tissue interfaces, and with a large
+`lambda` it gives spatial domains. Neither clustering is "the" answer. The
+next episode turns clusters into named cell types.
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - For targeted panels, normalize and run PCA on all genes, then graph-cluster.
@@ -146,3 +208,8 @@ expression is ambiguous get pulled toward their neighbors' label. Raise
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
 [banksy]: https://bioconductor.org/packages/Banksy
+[leiden]: https://doi.org/10.1038/s41598-019-41695-z
+[banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
+[banksy-params]: https://prabhakarlab.github.io/Banksy/articles/parameter-selection.html
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[osta-imgproc]: https://www.bioconductor.org/books/release/OSTA/pages/img-intermediate-processing.html

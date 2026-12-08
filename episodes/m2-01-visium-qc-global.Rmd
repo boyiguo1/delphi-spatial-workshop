@@ -4,6 +4,12 @@ teaching: 10
 exercises: 10
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - Which spots are low quality, and how do I find them?
@@ -20,9 +26,23 @@ exercises: 10
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+Not every spot on a Visium slide gives a trustworthy measurement. Tissue can
+be torn, folded or poorly permeabilized; bubbles can form under the section;
+and damaged cells lose their cytoplasmic RNA. Spots affected by these
+problems have too little or the wrong kind of RNA, and if we keep them they
+show up later as spurious clusters or noisy gene patterns. Quality control
+(QC) finds these spots and removes them before any analysis.
+
+The approach borrows directly from scRNA-seq: compute a few summary metrics
+per observation and flag the outliers. Spatial data add one extra and very
+useful check. Every spot has a location, so we can *see* where the flagged
+spots are and ask whether they look like damage or like anatomy.
+
 ## Setup
 
-```r
+We start from the raw DLPFC object you met in Module 1.
+
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -38,6 +58,11 @@ spe <- spe[, spe$in_tissue == 1]
 dim(spe)
 ```
 
+Spots outside the tissue (`in_tissue == 0`) only capture ambient RNA that
+has diffused across the slide, so we drop them first. Space Ranger's
+`filtered` matrix already does this. Our object contains every spot, so we
+do it ourselves.
+
 ## QC metrics
 
 We use the same three metrics as in scRNA-seq, computed per spot:
@@ -47,7 +72,18 @@ We use the same three metrics as in scRNA-seq, computed per spot:
 - **Mitochondrial proportion** (`subset.proportion.mito`): fraction of UMIs
   from mitochondrial genes.
 
-```r
+Each metric points to a different problem. A spot with a **low library
+size** or **few detected genes** captured little RNA, for example because it
+sits on damaged or thin tissue, on a bubble, or at the edge of the section.
+A **high mitochondrial proportion** is a sign of stressed or broken cells:
+cytoplasmic mRNA leaks out, while transcripts protected inside mitochondria
+remain, so their share goes up ([Ilicic et al., 2016][ilicic]).
+
+`quickRnaQc.se()` from `scrapper` computes all three metrics and adds them
+as columns of `colData`. We pass it the mitochondrial genes, which in human
+data have names that start with `MT-`.
+
+```{r}
 is_mito <- grepl("(^MT-)|(^mt-)", rowData(spe)$gene_name)
 table(is_mito)
 
@@ -55,7 +91,7 @@ spe <- quickRnaQc.se(spe, subsets = list(mito = is_mito))
 head(colData(spe))
 ```
 
-```r
+```{r, fig.width=12, fig.height=3.5}
 par(mfrow = c(1, 4))
 hist(spe$sum, xlab = "sum", main = "UMIs per spot")
 hist(spe$detected, xlab = "detected", main = "Genes per spot")
@@ -64,11 +100,27 @@ hist(spe$cell_count, xlab = "no. cells", main = "No. cells per spot")
 par(mfrow = c(1, 1))
 ```
 
+The histograms rarely show a clean split between "good" and "bad" spots.
+Instead, look for long tails: a cluster of spots with very low counts or
+very high mitochondrial proportions. The fourth panel, `cell_count`, is
+Visium-specific. It comes from segmenting nuclei in the H&E image and
+reminds us that one spot can contain anywhere from zero to a dozen or so
+cells. We come back to it in Challenge 2.
+
 ## Global thresholds
 
 A **global** threshold applies the same cut-off to every spot on the slide.
+We look at the histograms, choose a value in the low tail (or high tail for
+mitochondrial proportion), and flag every spot beyond it. The values below
+follow the OSTA chapter on [quality control][osta-qc], which calls them
+"somewhat arbitrary". They are specific to this dataset. They depend on tissue type,
+sequencing depth and protocol, so you will need to choose your own for new
+data. Data-driven alternatives, such as flagging spots more than three median
+absolute deviations (MADs) from the median ([Amezquita et al., 2020][osca]),
+replace the fixed number but make the same assumption: the same cut-off fits
+every spot.
 
-```r
+```{r}
 spe$qc_lib_size  <- spe$sum < 600
 spe$qc_detected  <- spe$detected < 400
 spe$qc_mito_prop <- spe$subset.proportion.mito > 0.30
@@ -77,9 +129,16 @@ qc <- grep("^qc", names(colData(spe)))
 sapply(colData(spe)[qc], table)
 ```
 
-Always check **where** the flagged spots are:
+Each `qc_` column is `TRUE` for a flagged spot. The `sapply()` call counts
+how many spots each criterion flags.
 
-```r
+In scRNA-seq we would stop here and filter. In spatial data, first check
+**where** the flagged spots are. Neighboring spots usually belong to the
+same tissue region, so QC metrics have spatial structure. Technical
+problems tend to appear as scattered spots or at the tissue edge or a tear.
+Biology appears as coherent regions.
+
+```{r, fig.width=12, fig.height=4.5}
 p1 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_lib_size") +
     ggtitle("Library size (< 600 UMI)")
 p2 <- plotObsQC(spe, plot_type = "spot", annotate = "qc_detected") +
@@ -111,7 +170,7 @@ should be scattered or should follow obvious artifacts (tissue edge, tears).
 
 :::::::::::::::: solution
 
-```r
+```{r, fig.width=10, fig.height=5}
 spe$qc_lib_size_2000 <- spe$sum < 2000
 table(spe$qc_lib_size_2000)
 
@@ -125,8 +184,9 @@ plotColData(spe, x = "ground_truth", y = "sum", colour_by = "ground_truth")
 ```
 
 With the 2,000 UMI threshold, the flagged spots are no longer scattered. They
-follow the **cortical layers** in the `ground_truth` map, and the per-layer
-plot shows that library size differs by layer. In brain, gray matter holds
+follow the **cortical layers** in the `ground_truth` map, concentrated in
+layers 1 and 6 in the OSTA analysis, and the per-layer plot shows that
+library size differs by layer. In brain, gray matter holds
 neuronal cell bodies, while white matter is mostly neuronal processes, so
 library size and detected genes differ between regions *for biological
 reasons*. A threshold that looks reasonable on a histogram can delete a whole
@@ -146,7 +206,7 @@ with few cells?
 
 :::::::::::::::: solution
 
-```r
+```{r}
 plotObsQC(spe, plot_type = "scatter",
     x_metric = "cell_count", y_metric = "sum", y_threshold = 600)
 ```
@@ -161,6 +221,17 @@ tail of spots with very high cell counts: these can be segmentation errors.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+## Putting it together
+
+Low-quality spots are the ones that captured too little RNA or show signs of
+damaged cells. Three per-spot metrics capture this, and global thresholds on
+them give a first set of flags. Those flags are only a proposal. Because
+spots have positions, you can and should check whether the flags follow
+artifacts or follow anatomy. Challenge 1 shows how easily a threshold set
+from a histogram ends up removing a cortical layer. The next episode
+introduces a QC approach that avoids this by comparing each spot only with
+its neighbors.
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Per-spot QC uses library size, detected genes and mitochondrial proportion.
@@ -169,3 +240,7 @@ tail of spots with very high cell counts: these can be segmentation errors.
 - Always plot flagged spots in space before discarding them.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[ilicic]: https://doi.org/10.1186/s13059-016-0888-1
+[osta-qc]: https://www.bioconductor.org/books/release/OSTA/pages/seq-quality-control.html
+[osca]: https://doi.org/10.1038/s41592-019-0654-x

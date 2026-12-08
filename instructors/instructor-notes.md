@@ -21,7 +21,7 @@ title: 'Instructor Notes'
 | 8:50–9:05 | **Pairing kickoff** | 0 | Roles slide, intros, session check (green sticky) |
 | 9:05–10:15 | **Module 1: Foundations** | 1.1–1.4 | 25 min lecture (1.1–1.2), 45 min hands-on (1.3–1.4) |
 | 10:15–10:30 | Break | | |
-| 10:30–12:15 | **Module 2: Sequencing-based** | 2.1–2.7 | **Swap drivers.** 2.7 = 15 min instructor demo |
+| 10:30–12:15 | **Module 2: Sequencing-based** | 2.1–2.6 | **Swap drivers.** 2.6 = 15 min instructor demo |
 | 12:15–1:00 | Lunch | | |
 | 1:00–2:45 | **Module 3: Imaging-based** | 3.1–3.6 | **Swap drivers.** 3.1 is lecture plus think-pair-share |
 | 2:45–3:00 | Break | | |
@@ -68,9 +68,8 @@ above.
 | 1.4, 3.2 | `m1_xenium_raw.rds` | — |
 | 2.3 | `m2_dlpfc_qc.rds` | — |
 | 2.4 | `m2_dlpfc_pca.rds` | `m2_dlpfc_cl.rds` (skips BayesSpace) |
-| 2.5 | `m2_dlpfc_cl.rds` | — |
-| 2.6 | `m2_breast_vis.rds`, `m2_breast_ref.rds`, `m2_breast_rctd_weights.rds` | RCTD is never run live |
-| 2.7 | `m2_vhd16_roi.rds` | instructor demo only |
+| 2.5 | `m2_breast_vis.rds`, `m2_breast_ref.rds`, `m2_breast_rctd_weights.rds` | RCTD is never run live |
+| 2.6 | `m2_vhd16_roi.rds` | instructor demo only |
 | 3.3 | `m3_xenium_qc.rds` | `m3_xenium_cl.rds` (skips Leiden) |
 | 3.4–3.6, 4.1, 4.2 | `m3_xenium_cl.rds` | — |
 | 4.3 | `m4_wei22.rds` | — |
@@ -80,7 +79,7 @@ above.
 a learner-sized session:
 
 - `spatialCluster()` (2.4)
-- `nnSVG()` (2.5)
+- `nnSVG()` (2.3)
 - `clusterGraph.se()` on Xenium (3.3)
 - `buildSpatialGraph()` / `aggregateNeighbors()` (3.5)
 - `findNearCells()` / `scanHoods()` (3.6)
@@ -129,6 +128,21 @@ apptainer exec osta-3.23.sif Rscript code/build_checkpoints.R
 # or one part at a time: ... build_checkpoints.R m2 m3
 chmod -R g+rX "$(dirname "$WS_DATA")"
 ```
+
+The full build takes about 7 minutes (plus a few minutes for first-time
+downloads, ~1.2 GB) and peaks at about 7 GB of RAM, so a 4-core / 16 GB
+session is enough.
+
+**Alternative: upload prebuilt checkpoints.** If the 13 `.rds` files (~520 MB)
+were already built elsewhere with the same R/Bioconductor versions, copy them
+instead of rebuilding:
+
+```bash
+rsync -av data/checkpoints/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/data/
+rsync -av code/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/code/
+```
+
+To fetch only the raw datasets (no processing), run `Rscript code/download_data.R`.
 
 Copy `code/` next to `data/` in the shared directory, so learners can run
 `setup_check.R` from `$(dirname WS_DATA)/code/`.

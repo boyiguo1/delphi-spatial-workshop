@@ -39,32 +39,31 @@ contact: 'instructor@example.edu'
 # Episodes are grouped into four modules by their file-name prefix
 # (m1-, m2-, m3-, m4-) and by the number in each episode title.
 episodes:
-- 00-welcome-and-pairing.md
+- 00-welcome-and-pairing.Rmd
 # Module 1: Foundations
 - m1-01-spatial-omics-landscape.md
 - m1-02-experimental-design.md
-- m1-03-spatialexperiment.md
-- m1-04-datasets-and-import.md
+- m1-03-spatialexperiment.Rmd
+- m1-04-datasets-and-import.Rmd
 # Module 2: Sequencing-based platforms (Visium, Visium HD)
-- m2-01-visium-qc-global.md
-- m2-02-visium-qc-local.md
-- m2-03-normalization-features-pca.md
-- m2-04-spatial-domains.md
-- m2-05-spatially-variable-genes.md
-- m2-06-deconvolution.md
-- m2-07-visium-hd-demo.md
+- m2-01-visium-qc-global.Rmd
+- m2-02-visium-qc-local.Rmd
+- m2-03-normalization-features-pca.Rmd
+- m2-04-spatial-domains.Rmd
+- m2-05-deconvolution.Rmd
+- m2-06-visium-hd-demo.Rmd
 # Module 3: Imaging-based platforms (Xenium)
 - m3-01-imaging-platforms-segmentation.md
-- m3-02-xenium-qc.md
-- m3-03-xenium-clustering.md
-- m3-04-xenium-annotation.md
-- m3-05-neighborhoods.md
-- m3-06-colocalization.md
+- m3-02-xenium-qc.Rmd
+- m3-03-xenium-clustering.Rmd
+- m3-04-xenium-annotation.Rmd
+- m3-05-neighborhoods.Rmd
+- m3-06-colocalization.Rmd
 # Module 4: Spatial statistics & multi-sample analysis
-- m4-01-spatial-autocorrelation.md
-- m4-02-point-patterns.md
-- m4-03-differential-spatial-patterns.md
-- m4-04-differential-colocalization.md
+- m4-01-spatial-autocorrelation.Rmd
+- m4-02-point-patterns.Rmd
+- m4-03-differential-spatial-patterns.Rmd
+- m4-04-differential-colocalization.Rmd
 # Wrap-up
 - 99-wrap-up.md
 
@@ -79,7 +78,7 @@ instructors:
 
 # Learner Profiles
 profiles:
-- learner-profiles.md
+ - learner-profiles.md
 
 # Customisation ---------------------------------------------
 #

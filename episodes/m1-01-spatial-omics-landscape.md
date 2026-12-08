@@ -28,7 +28,9 @@ throws away *where* those cells were. Spatial transcriptomics keeps the
 coordinates. Every measurement comes with an (x, y) position in the tissue,
 and often a matching histology image (H&E or immunofluorescence).
 
-Platforms fall into two broad families.
+Platforms fall into two broad families. For a broader survey of the
+technologies, see [Moffitt et al. (2022)][moffitt] and the OSTA chapter on
+[spatial omics][osta-omics].
 
 ### Sequencing-based platforms
 
@@ -37,11 +39,13 @@ locations. The barcodes are sequenced, and each read is assigned back to the
 location it came from.
 
 - **10x Genomics Visium**: about 5,000 *spots*, each 55 µm in diameter, with
-  centers 100 µm apart. Each spot usually covers several cells.
+  centers 100 µm apart. Each spot usually covers several cells. Visium is the
+  commercial successor of the Spatial Transcriptomics method of
+  [Ståhl et al. (2016)][stahl].
 - **10x Genomics Visium HD**: a continuous grid of 2 × 2 µm squares, usually
   analyzed after *binning* to 8 µm or 16 µm squares, or after segmentation
-  into cells.
-- Others: Stereo-seq, Slide-seq and similar.
+  into cells ([de Oliveira et al., 2025][oliveira]).
+- Others: Stereo-seq ([Chen et al., 2022][stereoseq]), Slide-seq and similar.
 
 **Strength:** the whole transcriptome is measured without choosing genes in
 advance. **Weakness:** resolution is set by the capture grid, and one spot
@@ -55,13 +59,21 @@ Individual RNA molecules are detected *in situ* by repeated rounds of probe
 hybridization and imaging. Cells are then **segmented** from the images, and
 molecules are assigned to cells.
 
-- **10x Genomics Xenium**: targeted panels of hundreds to thousands of genes.
-- **Bruker CosMx SMI**: targeted panels of about 1,000 to 6,000 genes.
-- Others: MERFISH/MERSCOPE, seqFISH and similar.
+- **10x Genomics Xenium**: targeted panels of hundreds to thousands of genes
+  ([Janesick et al., 2023][janesick]).
+- **Bruker CosMx SMI**: targeted panels of about 1,000 or 6,000 genes. Bruker
+  now also offers a [whole-transcriptome panel][cosmx] of more than 19,000
+  genes, which blurs the line between the two families.
+- Others: MERFISH/MERSCOPE ([Chen et al., 2015][merfish]), seqFISH and
+  similar.
 
 **Strength:** subcellular resolution; the data are single *cells* (and
 single molecules). **Weakness:** only the genes on the panel are measured,
 and errors in cell segmentation propagate into every downstream step.
+
+![Xenium in situ workflow from 10x Genomics: probe hybridization, imaging and cell segmentation.](https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png){alt="Diagram of the 10x Genomics Xenium in situ workflow, showing probe hybridization, imaging and segmentation steps."}
+
+
 
 :::::::::::::::::::::::::::::::::::::::::: callout
 
@@ -124,3 +136,12 @@ frozen) and panel availability matter too.
 - Resolution, gene coverage and tissue preservation are the main trade-offs.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[moffitt]: https://doi.org/10.1038/s41576-022-00515-3
+[osta-omics]: https://www.bioconductor.org/books/release/OSTA/pages/bkg-spatial-omics.html
+[stahl]: https://doi.org/10.1126/science.aaf2403
+[oliveira]: https://doi.org/10.1038/s41588-025-02193-3
+[stereoseq]: https://doi.org/10.1016/j.cell.2022.04.003
+[janesick]: https://doi.org/10.1038/s41467-023-43458-x
+[cosmx]: https://www.brukerspatialbiology.com/
+[merfish]: https://doi.org/10.1126/science.aaa6090

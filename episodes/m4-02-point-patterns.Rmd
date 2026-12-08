@@ -4,6 +4,12 @@ teaching: 10
 exercises: 8
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - Are cells of a given type clustered, random or regularly spaced?
@@ -25,9 +31,10 @@ exercises: 8
 In imaging-based data each cell is a **point** with a location and a
 **mark** (its cell type). Point pattern statistics compare the observed
 pattern with **complete spatial randomness (CSR)**, where points are placed
-independently and uniformly.
+independently and uniformly. [Baddeley et al. (2015)][baddeley] is the
+standard textbook.
 
-- **Ripley's *K*(r)**: the expected number of points within distance *r* of
+- **Ripley's *K*(r)** ([Ripley, 1976][ripley]): the expected number of points within distance *r* of
   a typical point, divided by the intensity. Above the CSR curve means
   clustering at scale *r*; below means regularity or avoidance.
 - ***G*(r)**: the distribution of nearest-neighbor distances, i.e. the
@@ -35,9 +42,15 @@ independently and uniformly.
 - **Cross-type** versions (`Kcross`, `Gcross`) ask the same questions
   between two types.
 
+This is a different view from 4.1. There, the positions were fixed and we
+asked about the values measured at them. Here, the **positions themselves
+are the data**: where cells sit is the outcome we study. This makes sense
+for cells, which are placed by biology, but not for Visium spots, which are
+placed by the slide.
+
 ## Setup
 
-```r
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(spatstat)
 library(spatialFDA)
@@ -50,17 +63,39 @@ spe <- spe[, !is.na(spe$Cluster)]
 sort(table(spe$Cluster), decreasing = TRUE)
 ```
 
+We use the reference labels (`Label`) as marks, so the cell types have
+readable names, and we drop cells without a label.
+
 ## Intensity
 
-```r
+The **intensity** of a point pattern is the number of points per unit area.
+CSR assumes it is the same everywhere. Before comparing anything with CSR,
+it is worth checking how far the tissue is from that assumption.
+`.speToDf()` and `.dfToppp()` are helpers from `spatialFDA` that convert
+our object into the `ppp` format used by `spatstat`
+([Baddeley & Turner, 2005][spatstat]), the main R package for point
+patterns. `spatialFDA` ([Emons et al., 2026][spatialfda]) connects
+`SpatialExperiment` to `spatstat`. `bw.diggle` chooses the smoothing bandwidth automatically.
+
+```{r}
 df <- .speToDf(spe)
 pp <- .dfToppp(df, marks = "Cluster")
 plot(density(x = pp, sigma = bw.diggle), main = "Cell intensity")
 ```
 
+The map is far from uniform. Tumor nests are packed, stroma is sparse, and
+there are areas with no cells at all. Keep this in mind for the rest of the
+episode. Part of any deviation from CSR simply reflects this uneven
+density, not interactions between cells.
+
 ## Cross-type *K* between tumor populations
 
-```r
+`calcCrossMetricPerFov()` computes a function for every pair of the
+selected cell types, here the three tumor populations, over a range of
+distances `rSeq` (0 to 500 µm). It runs per sample (`by = "sample_id"`),
+which matters once you have several samples, as in 4.3.
+
+```{r}
 resK <- calcCrossMetricPerFov(spe,
     selection = c("DCIS_1", "DCIS_2", "Invasive_Tumor"),
     subsetby = "sample_id", fun = "Kcross", marks = "Cluster",
@@ -75,9 +110,21 @@ itself), curves far above CSR show **strong self-clustering**. On the
 off-diagonal panels, a curve below CSR means the two types are
 **segregated**.
 
+`correction = "border"` deals with *edge effects*. For a cell near the edge
+of the tissue, part of the circle of radius *r* lies outside the observed
+area, so its neighbor count is too low. Edge corrections adjust for this.
+Without them, every curve would bend down at large *r*.
+
 ## Nearest-neighbor distances (*G*)
 
-```r
+*K* accumulates over all distances up to *r*, so a strong pattern at short
+range can still show at 500 µm. *G* is more local. It only looks at each
+cell's single nearest neighbor of the other type, which makes it a good
+tool for questions about direct contact. We use a shorter distance range
+(up to 100 µm) and the Kaplan–Meier edge correction (`"km"`), which is the
+usual choice for *G*.
+
+```{r}
 resG <- calcCrossMetricPerFov(spe,
     selection = c("DCIS_1", "DCIS_2", "Invasive_Tumor"),
     subsetby = "sample_id", fun = "Gcross", marks = "Cluster",
@@ -86,6 +133,11 @@ resG <- calcCrossMetricPerFov(spe,
 plotCrossMetricPerFov(resG, theo = TRUE, correction = "km",
     x = "r", imageId = "sample_id")[[1]]
 ```
+
+A *G* curve that rises steeply at small *r* means most cells have a cell of
+the other type very close by. A curve that rises later than the CSR curve
+means the nearest cell of that type is usually farther away than chance
+would predict.
 
 ::::::::::::::::::::::::::::::::::::: challenge
 
@@ -100,7 +152,7 @@ plotCrossMetricPerFov(resG, theo = TRUE, correction = "km",
 
 :::::::::::::::: solution
 
-```r
+```{r}
 ct <- grep("CD8|^Invasive", unique(spe$Cluster), value = TRUE)
 ct
 
@@ -125,10 +177,22 @@ baseline as a reference, not as a "null biology".
 :::::::::::::::::::::::::::::::::::::::::: instructor
 
 Local versions of these statistics (local *K*, a LISA for point patterns)
-appear in OSTA Chapter 32 ("Local analysis"). They are slow on the full
+appear in the "Local analysis" section of the OSTA chapter on
+[spatial statistics][osta-stats]. They are slow on the full
 slide; mention them and skip them.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
+
+## Putting it together
+
+Treating cells as labeled points lets us ask whether a cell type is
+clustered, random or regularly spaced, by comparing its pattern with
+complete spatial randomness. Ripley's *K* does this by counting neighbors
+within each distance, and *G* by looking at nearest-neighbor distances.
+Cross-type versions ask the same of two cell types and show at which
+distances they attract or avoid each other. CSR ignores tissue structure
+and uneven cell density, so read departures from it as a description, not
+as proof of an interaction.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -139,3 +203,9 @@ slide; mention them and skip them.
   across distances.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
+
+[baddeley]: https://doi.org/10.1201/b19708
+[ripley]: https://doi.org/10.2307/3212829
+[spatstat]: https://doi.org/10.18637/jss.v012.i06
+[spatialfda]: https://doi.org/10.64898/2026.04.13.718197
+[osta-stats]: https://www.bioconductor.org/books/release/OSTA/pages/ind-spatial-statistics.html

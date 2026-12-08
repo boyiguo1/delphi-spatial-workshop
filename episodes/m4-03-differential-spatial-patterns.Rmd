@@ -4,6 +4,12 @@ teaching: 10
 exercises: 10
 ---
 
+```{r setup, include=FALSE}
+# Figure defaults for the rendered lesson (not part of the learner code).
+# knitr's default is 7 x 7 in at 72 dpi (504 px), which looks blurry.
+knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
+```
+
 :::::::::::::::::::::::::::::::::::::: questions
 
 - How do I test whether a gene's spatial pattern changes between conditions?
@@ -26,10 +32,36 @@ Within one sample, an SVG has a spatial pattern. Across conditions, we ask:
 **does the spatial pattern change?** For example, is a gene enriched in one
 tissue domain only after injury?
 
-`DESpace`'s `dsp_test()` handles this by pseudo-bulking counts per
+`DESpace`'s `dsp_test()` ([Cai et al., 2024][cai]; [Cai et al., 2025][despace2])
+handles this by pseudo-bulking counts per
 **sample × domain** and fitting an `edgeR` model with a condition × domain
 interaction. The **samples** are the replicates, not the spots. This is
-exactly the design principle from episode 1.2.
+exactly the design principle from episode 1.2. The OSTA chapter on
+[differential spatial patterns][osta-dsp] walks through the same analysis.
+
+A DSP is not the same as differential expression. A gene that goes up
+equally in every domain after injury is differentially expressed, but its
+spatial pattern has not changed. The interaction term picks out genes whose
+*differences between domains* change with condition, such as a gene that is
+enriched in one domain only at an early time point.
+
+### Why samples, not spots?
+
+It is tempting to treat every spot as an observation: thousands of spots
+per condition give tiny p-values. But spots from the same section are not
+independent. They share an animal, a tissue block, a slide and a processing
+day. Any difference between two sections, biological or technical, is
+shared by all their spots. Counting each spot as a replicate is
+**pseudo-replication**: it confuses "many measurements" with "many
+independent units", and reports differences between individual animals as
+differences between conditions.
+
+Pseudo-bulking solves this. Summing the counts of all spots in a sample ×
+domain combination gives one profile per sample per domain. The statistical
+model then sees as many replicates as there are samples, which is the honest
+number. In single-cell data, this pseudo-bulk approach controls false
+discoveries much better than treating cells as replicates
+([Squair et al., 2021][squair]).
 
 ## Data
 
@@ -48,7 +80,7 @@ animals or donors per condition.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::::
 
-```r
+```{r, message=FALSE, warning=FALSE}
 library(SpatialExperiment)
 library(ggspavis)
 library(ggplot2)
@@ -62,7 +94,18 @@ spe
 table(spe$sample_id, spe$condition)
 ```
 
-```r
+The table shows the design: each condition (days post injury) has two
+samples. Stereo-seq is a sequencing-based platform like Visium, but with a
+much finer capture grid ([Chen et al., 2022][stereoseq]). Its coordinates are stored in `colData` as `sdimx`
+and `sdimy`, which is why the plotting code names them explicitly.
+
+The same Banksy domain labels are used in all six sections. This is a
+requirement for the test: domain 2 has to mean the same tissue region in
+every sample, or comparing it across conditions makes no sense. Domains for
+a DSP analysis should therefore be found jointly across samples, or matched
+between them.
+
+```{r, fig.width=10, fig.height=5.5}
 plotCoords(spe, annotate = "Banksy_smooth", in_tissue = NULL,
     x_coord = "sdimx", y_coord = "sdimy", y_reverse = FALSE,
     sample_id = "sample_id") +
@@ -74,7 +117,11 @@ plotCoords(spe, annotate = "Banksy_smooth", in_tissue = NULL,
 
 Does a gene's pattern across **all** domains change with condition?
 
-```r
+The global test asks whether the condition × domain interaction is needed at
+all. In other words, does the gene's profile across domains differ between
+any of the time points? It does not say which domain changed.
+
+```{r}
 dsp <- dsp_test(spe,
     sample_col = "sample_id",
     condition_col = "condition",
@@ -86,11 +133,21 @@ head(dsp_global, 3)
 table(dsp_global$FDR <= 0.05)
 ```
 
+The results are sorted by significance. Use the FDR column, which corrects
+for testing thousands of genes, to decide which genes have changed patterns.
+
 ## Domain-specific DSP test
 
 Which genes change their **enrichment in one particular domain**?
 
-```r
+`individual_dsp()` runs a separate test for each domain and asks whether
+the gene's expression in that domain, relative to the others, changes with
+condition.
+The result is a list with one table per domain, named by domain label. This
+tells us *where* a pattern change happens, which is usually what you want
+to report.
+
+```{r}
 dsp_clu <- individual_dsp(spe,
     sample_col = "sample_id",
     condition_col = "condition",
@@ -108,7 +165,7 @@ head(dsp_clu$`2`, 3)
 2. Plot its expression in each sample with `DESpace::FeaturePlot()`,
    highlighting domain 2. This code loops over samples:
 
-```r
+```{r, fig.width=12, fig.height=8}
 top_dsp <- dsp_clu$`2`$gene_id[1]
 ids <- levels(factor(spe$sample_id))
 lapply(ids, \(s) {
@@ -130,12 +187,13 @@ lapply(ids, \(s) {
 Read the trend directly from the per-sample panels, or from a log-CPM plot
 of the pseudo-bulk values:
 
-```r
+```{r}
 log_cpm <- edgeR::cpm(dsp$estimated_y, log = TRUE)
 nms <- colnames(log_cpm)
 dat <- data.frame(log_cpm = log_cpm[top_dsp, ],
     domain = sub(".*_", "", nms),
     day = as.numeric(sub("([0-9]+)DPI.*", "\\1", nms)))
+set.seed(1)   # geom_jitter() is random
 ggplot(dat, aes(factor(day), log_cpm, col = domain == "2")) +
     geom_jitter(width = 0.1, size = 2) +
     labs(x = "days post injury", col = "domain 2")
@@ -155,6 +213,18 @@ extra samples, and here the samples are sections, not independent animals.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+## Putting it together
+
+To test whether a gene's spatial pattern changes between conditions,
+`DESpace` sums the counts per sample and domain and fits an `edgeR` model
+with a condition × domain interaction. The global test finds genes whose
+profile across domains changes, and the domain-specific test shows which
+domain is responsible. Because the counts are pseudo-bulked, the replicates
+are samples, not spots. This avoids pseudo-replication but means that power
+depends on how many independent samples you have per condition. That makes
+it a design decision to settle before the experiment, not an analysis
+choice afterwards.
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Differential spatial pattern tests ask whether a gene's spatial
@@ -167,3 +237,8 @@ extra samples, and here the samples are sections, not independent animals.
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
 [wei]: https://doi.org/10.1126/science.abp9444
+[cai]: https://doi.org/10.1093/bioinformatics/btae027
+[despace2]: https://doi.org/10.1101/2025.06.30.662268
+[squair]: https://doi.org/10.1038/s41467-021-25960-2
+[stereoseq]: https://doi.org/10.1016/j.cell.2022.04.003
+[osta-dsp]: https://www.bioconductor.org/books/release/OSTA/pages/mult-diff-spatial-patterns.html
