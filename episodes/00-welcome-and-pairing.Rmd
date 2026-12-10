@@ -31,8 +31,13 @@ statistics used to interpret them. The colored branches distinguish the
 sequencing-based and imaging-based analyses; both depend on sound study
 design and sample-level replication.
 
+<!-- Show only the rendered diagram: hide the theme's "Diagram source code" toggle. -->
+<style>.mermaid-img-wrapper details { display: none; }</style>
+
 ```mermaid
 flowchart TB
+    accTitle: {Workshop concept map}
+    accDescr: {Study design and a shared SpatialExperiment foundation lead to sequencing-based and imaging-based workflows, which feed spatial statistics and guiding principles.}
     D["Study design<br/>Biological question · tissue · replication<br/>Experimental unit vs. observational unit"]
     S["Shared data foundation<br/>SpatialExperiment: counts, annotations,<br/>coordinates and images"]
     P{"Platform and<br/>measurement unit"}
