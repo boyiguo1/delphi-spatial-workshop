@@ -225,6 +225,92 @@ lapply(genes, \(g) plotCoords(spe, annotate = g, feature_names = "gene_name",
     wrap_plots(nrow = 1)
 ```
 
+## A brief introduction to Bioconductor
+
+Most of the spatial and analysis packages in this workshop, including
+`SpatialExperiment`, `ggspavis` and `scrapper`, come from
+[Bioconductor][bioc]. Bioconductor is an open-source project/community that distributes more than 2,000 R packages for analyzing biological data. 
+
+
+ Three
+features matter for today.
+
+**Shared data containers.** Bioconductor packages agree on a few common data
+structures, so the output of one package can go straight into the next.
+`SpatialExperiment` builds on `SingleCellExperiment`, which builds on
+`SummarizedExperiment`. Any function written for one of those classes also
+works on our spatial object:
+
+```{r}
+is(spe)[1:4]
+```
+
+This is why one object can pass through quality control, normalization,
+clustering and spatial statistics, even though each step uses a different
+package.
+
+**Coordinated releases.** Bioconductor publishes a new release twice a year.
+All packages in a release are tested together against one version of R.
+Install Bioconductor packages with `BiocManager`, which picks the versions that
+match your R installation:
+
+```{r, eval=FALSE}
+install.packages("BiocManager")
+BiocManager::install("SpatialExperiment")
+BiocManager::version() # Bioconductor release in use
+```
+
+The workshop session is already set up with R 4.6 and Bioconductor 3.24, so
+you do not need to install anything today.
+
+**Documentation.** Every Bioconductor package has a landing page and at least
+one *vignette*, a worked example of the package in use. Vignettes are often
+the fastest way to learn a new package:
+
+```{r, eval=FALSE}
+browseVignettes("ggspavis")
+```
+
+For spatial data, the book [*Orchestrating Spatial Transcriptomics Analysis
+with Bioconductor*][osta] (OSTA) shows complete workflows, and this workshop
+follows it closely. Questions about Bioconductor packages go to the
+[Bioconductor support site][bioc-support].
+
+### Contributing to Bioconductor
+
+Bioconductor is built and maintained by its community, and there are many
+ways to take part:
+
+- **Answer questions** on the [support site][bioc-support], or join the
+  conversation on the [Bioconductor Slack][bioc-slack].
+- **Report bugs and suggest improvements** on a package's GitHub repository,
+  which is linked from its landing page.
+- **Improve documentation**, for example by fixing a vignette or contributing
+  to a community book such as OSTA.
+- **Submit your own package.** New packages are submitted by opening an issue
+  in the [Contributions repository][bioc-contrib] on GitHub. Every submission
+  goes through open peer review against the [package guidelines][bioc-guide],
+  which ask, among other things, for a vignette and for reuse of existing
+  containers such as `SpatialExperiment`. Once accepted, the authors maintain
+  the package across future releases.
+
+### Bioconductor conferences
+
+The community meets at annual conferences with talks, hands-on workshops and
+package demos. There are three main meetings: **BioC** in North America in
+the summer, **EuroBioC** in Europe, and **BiocAsia** in the Asia-Pacific
+region. They welcome newcomers as well as package developers, and many talks
+are recorded and posted online. The [Bioconductor events page][bioc-events]
+lists upcoming conferences, courses and training.
+
+[bioc]: https://bioconductor.org
+[osta]: https://www.bioconductor.org/books/release/OSTA/
+[bioc-support]: https://support.bioconductor.org
+[bioc-slack]: https://slack.bioconductor.org
+[bioc-contrib]: https://github.com/Bioconductor/Contributions
+[bioc-guide]: https://contributions.bioconductor.org
+[bioc-events]: https://bioconductor.org/help/events/
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Driver types, navigator thinks ahead; swap at each module.
@@ -232,5 +318,7 @@ lapply(genes, \(g) plotCoords(spe, annotate = g, feature_names = "gene_name",
 - Every episode starts from a checkpoint in `WS_DATA`, so you can always catch up.
 - `SpatialExperiment`, `ggspavis`, `ggplot2` and `patchwork` appear in every
   module: spatial plots are `ggplot2` objects you can extend and combine.
+- Bioconductor packages share data containers, are released together, and
+  come with vignettes; install them with `BiocManager::install()`.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
