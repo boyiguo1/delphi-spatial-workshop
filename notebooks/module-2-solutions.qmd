@@ -178,8 +178,11 @@ with few cells?
 **Solution**
 
 ```{r}
+# labs() fixes the axis labels: ggspavis 1.18 labels the scatter axes with
+# the spatial coordinate names instead of the metric names.
 plotObsQC(spe, plot_type = "scatter",
-    x_metric = "cell_count", y_metric = "sum", y_threshold = 600)
+    x_metric = "cell_count", y_metric = "sum", y_threshold = 600) +
+    labs(x = "cell_count", y = "sum")
 ```
 
 Look at where the points below the red line fall along the x-axis. If
