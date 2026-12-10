@@ -57,6 +57,16 @@ dim(spe)
 
 ## Normalization
 
+Why normalize? A raw count mixes two things: how strongly a gene is
+expressed in the spot, and how many molecules were captured and sequenced
+from that spot. A spot that yielded twice as many reads shows roughly twice
+the counts for *every* gene, even if its cells express the same genes at the
+same levels. Left uncorrected, these differences in sampling depth dominate
+the comparisons between spots, and PCA and clustering would group spots by
+their library size, a largely technical property, instead of by what their
+cells express. Normalization removes this spot-to-spot scaling, so the
+values that remain reflect *relative* expression.
+
 We use **library size normalization**: divide each spot's counts by a size
 factor proportional to its total counts, then take `log2(x + 1)`. This is the
 same approach as in scRNA-seq ([Lun et al., 2016][lun]). The OSTA chapter on
@@ -89,9 +99,6 @@ practice, simple log-normalization is still a strong default for clustering.
 
 ## Highly variable genes
 
-Mitochondrial genes are often highly variable for technical reasons, so we
-remove them first. Then we keep the top 10% of genes by biological variance.
-
 Why select genes at all? Most genes are either barely expressed or vary
 between spots only because of sampling noise. Including them adds noise to
 PCA without adding signal. `chooseRnaHvgs.se()` computes the mean and
@@ -100,6 +107,11 @@ variances as a function of the mean. The trend stands in for technical
 variation. The part of a gene's variance **above** the trend is treated as
 biological, and genes are ranked by it. This is the approach described by
 [Lun et al. (2016)][lun].
+
+Mitochondrial genes are often highly variable for technical reasons, so we
+remove them first. Then we keep the top 10% of genes by biological variance.
+
+
 
 ```{r}
 mt <- grepl("^MT-", rowData(spe)$gene_name, ignore.case = TRUE)
