@@ -46,6 +46,10 @@ notebooks/                   one Quarto notebook per module (exercise chunks emp
    one-episode edit well under a minute. For live preview while editing, run
    `Sys.setenv(WS_DATA = "data/checkpoints"); options(sandpaper.use_renv =
    FALSE); sandpaper::serve()`, which re-renders each episode as you save it.
+5. Check that all workshop code runs on a computer:
+   `Rscript code/run_all_code.R`. It runs every episode's code in order and
+   stops at the first error. After you edit episodes, regenerate it with
+   `Rscript code/make_all_code.R`.
 
 See `instructors/instructor-notes.md` for the full run-of-show.
 
