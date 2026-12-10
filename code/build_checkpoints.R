@@ -16,8 +16,8 @@
 # Analysis with Bioconductor" (OSTA) v1.2.2, Bioconductor 3.23, CC BY 4.0,
 # https://www.bioconductor.org/books/release/OSTA/
 #
-# Usage (inside the workshop container / R 4.6 + Bioc 3.23):
-#   export WS_DATA=/path/to/shared/spatial-workshop/data
+# Usage (R 4.6 + Bioc 3.24, the CHPC workshop environment):
+#   export WS_DATA=/uufs/chpc.utah.edu/common/home/<UNID>/spatial-workshop/data
 #   Rscript build_checkpoints.R            # builds everything
 #   Rscript build_checkpoints.R m2 m3      # builds only some modules
 #

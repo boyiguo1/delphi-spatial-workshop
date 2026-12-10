@@ -138,8 +138,20 @@ were already built elsewhere with the same R/Bioconductor versions, copy them
 instead of rebuilding:
 
 ```bash
-rsync -av data/checkpoints/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/data/
-rsync -av code/ UNID@notchpeak.chpc.utah.edu:/path/to/shared/spatial-workshop/code/
+WS_ROOT=/uufs/chpc.utah.edu/common/home/<UNID>/spatial-workshop  # your CHPC home
+HOST=UNID@notchpeak.chpc.utah.edu
+
+ssh "$HOST" "mkdir -p '$WS_ROOT'/{data,code,notebooks}"
+
+# checkpoints built with Bioc 3.24 (data/checkpoints/, built with 3.23, also works)
+rsync -av data/checkpoints-3.24/ "$HOST:$WS_ROOT/data/"
+rsync -av code/setup_check.R code/run_all_code.R "$HOST:$WS_ROOT/code/"
+rsync -av --exclude='*-solutions.qmd' notebooks/ "$HOST:$WS_ROOT/notebooks/"
+
+# then make it readable by the learners. They are not in your Unix group, so
+# open it to all CHPC users ("o"); the home directory itself only gets "x"
+# (enter, not list), so the rest of it stays private
+ssh "$HOST" "chmod o+x \$HOME && chmod -R o+rX '$WS_ROOT'"
 ```
 
 To fetch only the raw datasets (no processing), run `Rscript code/download_data.R`.

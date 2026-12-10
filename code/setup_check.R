@@ -20,7 +20,7 @@ say <- function(pass, msg) {
 cat("\n== 1. Versions ==\n")
 say(getRversion() >= "4.6.0", paste("R version", getRversion(), "(need >= 4.6.0)"))
 bioc <- tryCatch(as.character(BiocManager::version()), error = function(e) "none")
-say(bioc == "3.23", paste("Bioconductor", bioc, "(need 3.23)"))
+say(bioc == "3.24", paste("Bioconductor", bioc, "(need 3.24)"))
 
 cat("\n== 2. Packages ==\n")
 pkgs <- c(

@@ -31,7 +31,7 @@ someone who has a working session, so you can still take part fully.
 All workshop datasets are already prepared in a shared folder, so you never
 download anything during the workshop. Tell R where that folder is by running
 this **once** in the RStudio console. Replace the path with the one in the
-instructor email:
+instructor's email, which you will receive before the workshop:
 
 ```r
 cat('WS_DATA="/path/to/shared/spatial-workshop/data"\n',
@@ -81,15 +81,13 @@ December 9. Every pair will have at least one working session on the day.
 
 ## Software used (for reference)
 
-The workshop environment is the container image the OSTA authors use to build
-their book (`ghcr.io/lmweber/deps:RELEASE_3_23`): **R 4.6** and
-**Bioconductor 3.23**, with every package the book uses. To set up the same
-environment on your own computer after the workshop, use that image, or
-install R 4.6 and then:
+The workshop runs on CHPC's RStudio Server with **R 4.6** and
+**Bioconductor 3.24**. To set up the same environment on your own computer
+after the workshop, install R 4.6 and then:
 
 ```r
 install.packages("BiocManager")
-BiocManager::install(version = "3.23")
+BiocManager::install(version = "3.24")
 BiocManager::install(c(
     "SpatialExperiment", "STexampleData", "OSTA.data", "ggspavis", "scrapper",
     "scuttle", "scater", "SpotSweeper", "BayesSpace", "nnSVG", "DESpace",
