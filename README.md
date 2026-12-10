@@ -35,7 +35,8 @@ notebooks/                   one Quarto notebook per module (exercise chunks emp
 
 ## Quick start (instructor)
 
-1. Get the environment: `apptainer pull docker://ghcr.io/lmweber/deps:RELEASE_3_23`.
+1. Get the environment: R 4.6 and Bioconductor 3.24, with the packages
+   listed in `learners/setup.md` (`BiocManager::install(version = "3.24")`).
 2. Build the data: `WS_DATA=/shared/path/data Rscript code/build_checkpoints.R`.
 3. Regenerate the notebooks after you edit episodes:
    `python3 code/make_notebooks.py`.

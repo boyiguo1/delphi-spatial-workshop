@@ -3,7 +3,7 @@
 #   Rscript code/build_site.R                          # run from the lesson root
 #   WS_DATA=/shared/path/data Rscript code/build_site.R
 #
-# Needs the workshop environment (R 4.6, Bioconductor 3.23; see
+# Needs the workshop environment (R 4.6, Bioconductor 3.24; see
 # code/setup_check.R) and the checkpoints from code/build_checkpoints.R.
 # WS_DATA defaults to data/checkpoints in this repository. sandpaper only
 # re-renders episodes whose source changed since the last build; a full

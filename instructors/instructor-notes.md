@@ -11,7 +11,7 @@ title: 'Instructor Notes'
   self-study.
 - **People:** 1 instructor, 1 TA, about 20 learners in about 10 pairs.
 - **Compute:** CHPC Open OnDemand RStudio, all learners on one shared
-  environment (R 4.6, Bioconductor 3.23), and a node reservation for the day.
+  environment (R 4.6, Bioconductor 3.24), and a node reservation for the day.
 - **Data:** every episode starts by `readRDS()`-ing a checkpoint from
   `WS_DATA`. Nothing is downloaded during the workshop.
 
@@ -126,27 +126,21 @@ demo.
 
 ## CHPC environment
 
-The OSTA authors publish the container they use to build the book.
-It contains R 4.6, Bioconductor 3.23 and every package the book uses:
-
-```bash
-# on a CHPC node (the module name may differ; check `module spider apptainer`)
-module load apptainer
-apptainer pull osta-3.23.sif docker://ghcr.io/lmweber/deps:RELEASE_3_23
-```
-
-Ask CHPC for the quickest way to make that image the R environment of the
-OnDemand **RStudio Server** app for the reservation. If that is not possible
-in time, the fallback is a shared R library built with CHPC's R module and
-`BiocManager::install(version = "3.23")`, using the package list in
+The workshop runs on the OnDemand **RStudio Server** app with R 4.6 and
+Bioconductor 3.24: a shared R library built with CHPC's R module and
+`BiocManager::install(version = "3.24")`, using the package list in
 `learners/setup.md`.
+
+The container the OSTA authors use to build the book
+(`ghcr.io/lmweber/deps`) has no Bioconductor 3.24 image yet (the latest is
+`RELEASE_3_23`), so it does not match the workshop environment.
 
 Build the checkpoints from inside the same environment, on a node **with
 internet access**:
 
 ```bash
 export WS_DATA=/path/to/shared/spatial-workshop/data
-apptainer exec osta-3.23.sif Rscript code/build_checkpoints.R
+Rscript code/build_checkpoints.R
 # or one part at a time: ... build_checkpoints.R m2 m3
 chmod -R g+rX "$(dirname "$WS_DATA")"
 ```
