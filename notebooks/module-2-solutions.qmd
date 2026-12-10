@@ -319,7 +319,7 @@ The overlap is small. **Global** thresholds catch spots that are bad
 everywhere on the slide, often at the tissue edge. **Local** detection
 catches isolated spots that are bad compared with their neighbors, such as
 small tears or bubbles. It does not penalize low-count layers like white
-matter. In practice we combine both, as above.
+matter. 
 
 Now remove the flagged spots.
 
@@ -386,6 +386,16 @@ dim(spe)
 
 ### Normalization
 
+Why normalize? A raw count mixes two things: how strongly a gene is
+expressed in the spot, and how many molecules were captured and sequenced
+from that spot. A spot that yielded twice as many reads shows roughly twice
+the counts for *every* gene, even if its cells express the same genes at the
+same levels. Left uncorrected, these differences in sampling depth dominate
+the comparisons between spots, and PCA and clustering would group spots by
+their library size, a largely technical property, instead of by what their
+cells express. Normalization removes this spot-to-spot scaling, so the
+values that remain reflect *relative* expression.
+
 We use **library size normalization**: divide each spot's counts by a size
 factor proportional to its total counts, then take `log2(x + 1)`. This is the
 same approach as in scRNA-seq ([Lun et al., 2016][lun]). The OSTA chapter on
@@ -414,9 +424,6 @@ practice, simple log-normalization is still a strong default for clustering.
 
 ### Highly variable genes
 
-Mitochondrial genes are often highly variable for technical reasons, so we
-remove them first. Then we keep the top 10% of genes by biological variance.
-
 Why select genes at all? Most genes are either barely expressed or vary
 between spots only because of sampling noise. Including them adds noise to
 PCA without adding signal. `chooseRnaHvgs.se()` computes the mean and
@@ -425,6 +432,9 @@ variances as a function of the mean. The trend stands in for technical
 variation. The part of a gene's variance **above** the trend is treated as
 biological, and genes are ranked by it. This is the approach described by
 [Lun et al. (2016)][lun].
+
+Mitochondrial genes are often highly variable for technical reasons, so we
+remove them first. Then we keep the top 10% of genes by biological variance.
 
 ```{r}
 mt <- grepl("^MT-", rowData(spe)$gene_name, ignore.case = TRUE)
@@ -508,6 +518,23 @@ The output columns:
 With only 100 spots, the ranking is noisy. A different random subsample will
 give a somewhat different top list. The strongest patterns, such as
 white-matter genes, should appear in most runs.
+
+### Not all SVGs answer the same question
+
+`nnSVG` finds **overall SVGs**: genes with any spatial pattern across the
+whole tissue. [Yan, Hua & Li (2025)][yan-svg] describe two more categories,
+each answering a narrower question:
+
+- **Cell-type-specific SVGs**: genes whose expression varies in space
+  *within one cell type*, for example the same cell type expressing a gene
+  differently near a tumor than far from it.
+- **Spatial-domain-marker SVGs**: genes whose expression differs *between
+  spatial domains*. We will find these in the next episode with `DESpace`,
+  once we have identified the domains.
+
+Methods in different categories test different hypotheses, so their gene
+lists are not directly comparable. Choose a method by the question you want
+to answer.
 
 ### Which features go into PCA?
 
@@ -603,6 +630,16 @@ by how much of their variation is spatially structured, without needing any
 labels, at the cost of computing time. Challenge 1 shows that, even though PCA never sees the
 coordinates, the top PCs already trace the tissue's structure.
 
+### Further reading
+
+- [Yan, Hua & Li (2025)][yan-svg], *Categorization of 34 computational
+  methods to detect spatially variable genes from spatially resolved
+  transcriptomics data* (*Nature Communications*). A review that sorts SVG
+  methods into three categories, depending on the question they answer:
+  overall, cell-type-specific and spatial-domain-marker SVGs. It explains the
+  idea behind each method and the hypothesis tests they use. `nnSVG`, used
+  in this episode, detects overall SVGs.
+
 [lun]: https://doi.org/10.12688/f1000research.9501.2
 [osta-norm]: https://www.bioconductor.org/books/release/OSTA/pages/ind-normalization.html
 [bhuva]: https://doi.org/10.1186/s13059-024-03241-7
@@ -614,6 +651,7 @@ coordinates, the top PCs already trace the tissue's structure.
 [osta-svg]: https://www.bioconductor.org/books/release/OSTA/pages/ind-feature-selection-testing.html
 [li-bench]: https://doi.org/10.1101/2023.12.02.569717
 [chen-bench]: https://doi.org/10.1186/s13059-023-03145-y
+[yan-svg]: https://doi.org/10.1038/s41467-025-56080-w
 
 
 ## 2.4 Spatial Domains and Marker Genes
