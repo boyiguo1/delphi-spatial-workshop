@@ -168,10 +168,69 @@ fixed before the first lecture.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+## Packages and functions used throughout the workshop
+
+Each episode loads the packages it needs at the top. Most are specific to one
+method, such as `BayesSpace` for spatial domains or `spatstat` for point
+patterns, and are introduced where they are used. The packages below appear in
+almost every module, so it helps to recognize them now.
+
+| Package | What it is for | Functions you will see most |
+|---|---|---|
+| `SpatialExperiment` | The data container for every dataset | `colData()`, `rowData()`, `counts()`, `assay()`, `spatialCoords()`, `reducedDim()` |
+| `ggspavis` | Ready-made spatial plots | `plotCoords()`, `plotVisium()`, `plotObsQC()` |
+| `ggplot2` | Building and customizing plots | `ggplot()`, `aes()`, `geom_point()`, `ggtitle()`, `theme()`, `scale_color_manual()`, `scale_color_gradientn()` |
+| `patchwork` | Combining several plots into one figure | <code>p1 &#124; p2</code> (side by side), `p1 / p2` (stacked), `wrap_plots()`, `&` (apply to all panels) |
+| `pals` | Color palettes for many categories or continuous values | `pals::trubetskoy()`, `pals::parula()`, `pals::jet()` |
+| `pheatmap` | Heatmaps of markers and proportions | `pheatmap()` |
+| `scrapper` | Standard analysis steps in Modules 2 and 3 | `quickRnaQc.se()`, `normalizeRnaCounts.se()`, `chooseRnaHvgs.se()`, `runPca.se()`, `clusterGraph.se()`, `scoreMarkers.se()` |
+
+`pals` is never loaded with `library()`. Its palettes are called with the
+`pals::` prefix, for example `pals::trubetskoy()`.
+
+A few base R patterns also recur:
+
+- **Loading a checkpoint.** Every episode starts with
+  `readRDS(file.path(Sys.getenv("WS_DATA"), "checkpoint_name.rds"))`, as in
+  Challenge 2.
+- **Reproducible randomness.** `set.seed()` comes before any step with a random
+  component, such as PCA, clustering or sampling.
+- **Quick counts.** `table()` counts spots or cells per label, for example
+  `table(spe$ground_truth)`.
+- **Pipes and short functions.** `x |> f()` is the same as `f(x)`, and
+  `\(g) ...` is shorthand for `function(g) ...`.
+
+Spatial plots built with `ggspavis` are ordinary `ggplot2` objects, so you can
+add `ggplot2` layers with `+` and combine plots with `patchwork`:
+
+```{r, message=FALSE, warning=FALSE, fig.width=10, fig.height=4}
+library(ggspavis)
+library(ggplot2)
+library(patchwork)
+
+p1 <- plotCoords(spe, annotate = "ground_truth", pal = "libd_layer_colors") +
+    ggtitle("Annotated layers")
+p2 <- plotCoords(spe, annotate = "cell_count", point_size = 0.3) +
+    ggtitle("Cells per spot")
+p1 | p2
+```
+
+The same pattern makes one panel per gene: `lapply()` builds a list of plots,
+and `wrap_plots()` arranges them in a grid.
+
+```{r, fig.width=10, fig.height=4}
+genes <- c("MOBP", "PCP4", "SNAP25")
+lapply(genes, \(g) plotCoords(spe, annotate = g, feature_names = "gene_name",
+    assay_name = "counts", point_size = 0.3) + ggtitle(g)) |>
+    wrap_plots(nrow = 1)
+```
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Driver types, navigator thinks ahead; swap at each module.
 - Green sticky = done, red sticky = stuck.
 - Every episode starts from a checkpoint in `WS_DATA`, so you can always catch up.
+- `SpatialExperiment`, `ggspavis`, `ggplot2` and `patchwork` appear in every
+  module: spatial plots are `ggplot2` objects you can extend and combine.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
