@@ -158,7 +158,7 @@ The overlap is small. **Global** thresholds catch spots that are bad
 everywhere on the slide, often at the tissue edge. **Local** detection
 catches isolated spots that are bad compared with their neighbors, such as
 small tears or bubbles. It does not penalize low-count layers like white
-matter. In practice we combine both, as above.
+matter. 
 
 :::::::::::::::::::::::::
 
@@ -205,7 +205,7 @@ object for normalization in the next episode.
 
 - Local outlier detection compares each spot with its spatial neighbors and
   avoids removing biologically distinct regions.
-- Combine global and local flags, then remove spots and all-zero genes.
+- Assess both global and local flags, then strategically remove spots and all-zero genes.
 - Light filtering is usually best for spatial data.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
