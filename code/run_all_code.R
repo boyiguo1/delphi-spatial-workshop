@@ -550,6 +550,24 @@ ws_data <- Sys.getenv("WS_DATA")
 xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
 dim(xen)
 
+p_all <- plotCoords(xen, point_size = 0, y_reverse = FALSE) +
+    annotate("rect", xmin = 2500, xmax = 3500, ymin = 1500, ymax = 2500,
+        fill = NA, col = "red") +
+    ggtitle("All cells")
+p_all
+
+xy <- spatialCoords(xen)
+in_box <- xy[, 1] > 2500 & xy[, 1] < 3500 & xy[, 2] > 1500 & xy[, 2] < 2500
+roi <- xen[, in_box]
+ncol(roi)
+
+genes <- c("ERBB2", "PTPRC", "ACTA2")
+lapply(genes, \(g)
+    plotCoords(roi, annotate = g, point_size = 0.5, y_reverse = FALSE) +
+        scale_color_gradientn(colors = pals::parula(), trans = "log1p") +
+        ggtitle(g)) |>
+    wrap_plots(nrow = 1)
+
 xen <- quickRnaQc.se(xen, subsets = list())
 summary(xen$total_counts)
 summary(xen$cell_area)
@@ -640,7 +658,7 @@ table(spe$Leiden, spe$Banksy)
 
 lapply(c("Label", "Leiden", "Banksy"), \(.)
     plotCoords(spe, annotate = ., point_size = 0.1) + ggtitle(.)) |>
-    wrap_plots(nrow = 1) &
+    wrap_plots(ncol = 1) &
     theme(legend.key.size = unit(0, "lines")) &
     scale_color_manual(values = unname(pals::trubetskoy()))
 
@@ -680,7 +698,13 @@ means <- t(t(assay(pbs, "sums")) / pbs$counts)
 pheatmap(t(means), scale = "column", fontsize_col = 6)
 
 tab <- table(cluster = spe$k, label = spe$Label)
-round(100 * prop.table(tab, 1))      # % of each cluster in each label
+pct <- round(100 * prop.table(tab, 1))   # % of each cluster in each label
+
+pheatmap(pct, cluster_rows = FALSE, cluster_cols = FALSE,
+    color = colorRampPalette(c("white", "#6BAED6", "#2171B5"))(100),
+    display_numbers = ifelse(pct >= 10, pct, ""),   # label cells >= 10%
+    number_color = "black", fontsize_number = 8, angle_col = 90,
+    main = "% of each cluster in each reference label")
 
 best <- apply(tab, 1, \(x) colnames(tab)[which.max(x)])
 best
@@ -712,6 +736,21 @@ spe$k <- colLabels(spe)
 
 theme_xy <- list(coord_equal(expand = FALSE), theme_void(),
     theme(panel.background = element_rect(fill = "black")))
+
+df0 <- data.frame(spatialCoords(spe), k = spe$k)
+df0$role <- ifelse(df0$k == 1, "1 (source)",
+    ifelse(df0$k == 4, "4 (target)", "other"))
+
+ggplot(df0, aes(x_centroid, y_centroid, col = k)) +
+    scale_color_manual(values = unname(pals::trubetskoy(nlevels(df0$k)))) +
+    ggtitle("Banksy clusters") +
+ggplot(df0, aes(x_centroid, y_centroid, col = role)) +
+    scale_color_manual(values = c("1 (source)" = "gold",
+        "4 (target)" = "cyan", other = "grey30")) +
+    ggtitle("Clusters 1 and 4") +
+plot_layout(nrow = 1) &
+    geom_point(shape = 16, size = 0) & theme_xy &
+    guides(col = guide_legend(override.aes = list(size = 2)))
 
 k <- 10    # number of neighbors
 r <- 50    # radius in um
@@ -813,216 +852,6 @@ diag(cor) <- NA
 which(cor == max(cor, na.rm = TRUE), arr.ind = TRUE)
 
 .stop("m3-06-colocalization")
-
-# ---- m4-01-spatial-autocorrelation: 4.1 Spatial Autocorrelation ----
-
-rm(list = setdiff(ls(), ".timings"))
-.start("m4-01-spatial-autocorrelation")
-
-library(SpatialExperiment)
-library(SpatialFeatureExperiment)
-library(Voyager)
-library(spdep)
-library(ggplot2)
-library(BiocParallel)
-
-bp <- MulticoreParam(4)
-ws_data <- Sys.getenv("WS_DATA")
-spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))   # normalized, clustered
-sfe <- toSpatialFeatureExperiment(spe)
-rm(spe)
-
-knn6 <- findSpatialNeighbors(sfe, type = "centroids",
-    method = "knearneigh", k = 6)
-colGraph(sfe, "knn6") <- knn6
-
-genes <- rownames(sfe)[rowData(sfe)$Type == "Gene Expression"][1:50]
-sfe <- runUnivariate(sfe, type = "moran", features = genes,
-    colGraphName = "knn6", BPPARAM = bp)
-
-# the result column is named after the sample, e.g. "moran_Xenium"
-mcol <- grep("^moran_", names(rowData(sfe)), value = TRUE)
-I <- rowData(sfe)[genes, mcol]
-names(I) <- genes
-head(sort(I, decreasing = TRUE))
-
-top <- names(sort(I, decreasing = TRUE))[1:3]
-plotSpatialFeature(sfe, top, ncol = 3)
-
-sfe <- runUnivariate(sfe, type = "localmoran", features = top[1],
-    colGraphName = "knn6", BPPARAM = bp)
-plotLocalResult(sfe, name = "localmoran", features = top[1],
-    colGeometryName = "centroids", divergent = TRUE, diverge_center = 0)
-
-low <- names(sort(I))[1:3]
-I[low]
-plotSpatialFeature(sfe, low, ncol = 3)
-
-jc <- joincount.multi(factor(sfe$Banksy), colGraph(sfe, "knn6"))
-jc <- jc[order(jc[, "z-value"], decreasing = TRUE), ]
-head(jc, 10)
-
-is_same <- sapply(strsplit(rownames(jc), ":"), \(x) length(x) == 2 && x[1] == x[2])
-same <- jc[is_same, ]
-head(same, 5)
-round(100 * prop.table(table(sfe$Banksy, sfe$Label), 1))
-
-.stop("m4-01-spatial-autocorrelation")
-
-# ---- m4-02-point-patterns: 4.2 Point Pattern Analysis ----
-
-rm(list = setdiff(ls(), ".timings"))
-.start("m4-02-point-patterns")
-
-library(SpatialExperiment)
-library(spatstat)
-library(spatialFDA)
-library(ggplot2)
-
-ws_data <- Sys.getenv("WS_DATA")
-spe <- readRDS(file.path(ws_data, "m3_xenium_cl.rds"))
-spe$Cluster <- spe$Label
-spe <- spe[, !is.na(spe$Cluster)]
-sort(table(spe$Cluster), decreasing = TRUE)
-
-df <- .speToDf(spe)
-pp <- .dfToppp(df, marks = "Cluster")
-plot(density(x = pp, sigma = bw.diggle), main = "Cell intensity")
-
-resK <- calcCrossMetricPerFov(spe,
-    selection = c("DCIS_1", "DCIS_2", "Invasive_Tumor"),
-    subsetby = "sample_id", fun = "Kcross", marks = "Cluster",
-    rSeq = seq(0, 500, length.out = 100), by = "sample_id")
-
-plotCrossMetricPerFov(resK, theo = TRUE, correction = "border",
-    x = "r", imageId = "sample_id")
-
-resG <- calcCrossMetricPerFov(spe,
-    selection = c("DCIS_1", "DCIS_2", "Invasive_Tumor"),
-    subsetby = "sample_id", fun = "Gcross", marks = "Cluster",
-    rSeq = seq(0, 100, length.out = 100), by = "sample_id")
-
-plotCrossMetricPerFov(resG, theo = TRUE, correction = "km",
-    x = "r", imageId = "sample_id")[[1]]
-
-ct <- grep("CD8|^Invasive", unique(spe$Cluster), value = TRUE)
-ct
-
-resT <- calcCrossMetricPerFov(spe,
-    selection = ct, subsetby = "sample_id", fun = "Gcross",
-    marks = "Cluster", rSeq = seq(0, 100, length.out = 100),
-    by = "sample_id")
-plotCrossMetricPerFov(resT, theo = TRUE, correction = "km",
-    x = "r", imageId = "sample_id")[[1]]
-
-.stop("m4-02-point-patterns")
-
-# ---- m4-03-differential-spatial-patterns: 4.3 Differential Spatial Patterns Across Samples ----
-
-rm(list = setdiff(ls(), ".timings"))
-.start("m4-03-differential-spatial-patterns")
-
-library(SpatialExperiment)
-library(ggspavis)
-library(ggplot2)
-library(patchwork)
-library(DESpace)
-library(edgeR)
-
-ws_data <- Sys.getenv("WS_DATA")
-spe <- readRDS(file.path(ws_data, "m4_wei22.rds"))
-spe
-table(spe$sample_id, spe$condition)
-
-plotCoords(spe, annotate = "Banksy_smooth", in_tissue = NULL,
-    x_coord = "sdimx", y_coord = "sdimy", y_reverse = FALSE,
-    sample_id = "sample_id") +
-    theme(legend.key.size = ggplot2::unit(0, "lines")) +
-    scale_color_manual(values = unname(pals::trubetskoy()))
-
-dsp <- dsp_test(spe,
-    sample_col = "sample_id",
-    condition_col = "condition",
-    cluster_col = "Banksy_smooth",
-    verbose = TRUE)
-
-dsp_global <- dsp$gene_results
-head(dsp_global, 3)
-table(dsp_global$FDR <= 0.05)
-
-dsp_clu <- individual_dsp(spe,
-    sample_col = "sample_id",
-    condition_col = "condition",
-    cluster_col = "Banksy_smooth")
-
-names(dsp_clu)
-head(dsp_clu$`2`, 3)
-
-top_dsp <- dsp_clu$`2`$gene_id[1]
-ids <- levels(factor(spe$sample_id))
-lapply(ids, \(s) {
-    p <- FeaturePlot(spe[, spe$sample_id == s],
-        feature = top_dsp, platform = "Stereo-seq",
-        coordinates = c("sdimx", "sdimy"),
-        cluster_col = "Banksy_smooth", cluster = "2",
-        diverging = TRUE, low = "gray95", high = "blue")
-    free(p[[1]] + ggtitle(s))
-}) |> wrap_plots(ncol = 3)
-
-log_cpm <- edgeR::cpm(dsp$estimated_y, log = TRUE)
-nms <- colnames(log_cpm)
-dat <- data.frame(log_cpm = log_cpm[top_dsp, ],
-    domain = sub(".*_", "", nms),
-    day = as.numeric(sub("([0-9]+)DPI.*", "\\1", nms)))
-set.seed(1)   # geom_jitter() is random
-ggplot(dat, aes(factor(day), log_cpm, col = domain == "2")) +
-    geom_jitter(width = 0.1, size = 2) +
-    labs(x = "days post injury", col = "domain 2")
-
-length(unique(spe$sample_id)); ncol(spe)
-
-.stop("m4-03-differential-spatial-patterns")
-
-# ---- m4-04-differential-colocalization: 4.4 Differential Colocalization ----
-
-rm(list = setdiff(ls(), ".timings"))
-.start("m4-04-differential-colocalization")
-
-library(SpatialExperiment)
-library(spicyR)
-library(ggplot2)
-
-ws_data <- Sys.getenv("WS_DATA")
-spe <- readRDS(file.path(ws_data, "m4_damond.rds"))
-spe
-
-stages <- c("Non-diabetic", "Onset", "Long-duration")
-spe$patient_stage <- factor(spe$patient_stage, stages)
-spe$cell_type <- factor(spe$cell_type)
-table(spe$patient_id, spe$patient_stage)
-length(unique(spe$image_name))
-
-ids <- setdiff(levels(spe$cell_type),
-    c("endothelial", "alpha", "acinar", "ductal", "unknown"))
-.spe <- spe[, spe$cell_type %in% ids]
-set.seed(1)
-
-res <- spicy(
-    cells = .spe,
-    condition = "patient_stage",
-    imageID = "image_name",
-    cellType = "cell_type",
-    subject = "patient_id",
-    window = "square",
-    cores = 4)
-
-head(topPairs(res))
-signifPlot(res)
-
-topPairs(res, n = 10)
-spicyBoxPlot(res, from = "Tc", to = "beta") + ylim(c(-50, 50))
-
-.stop("m4-04-differential-colocalization")
 
 # ---- Summary ----
 
