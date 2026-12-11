@@ -21,9 +21,9 @@ someone who has a working session, so you can still take part fully.
 ### 2. Start an RStudio session
 
 1. In Open OnDemand, choose **Interactive Apps → RStudio Server**.
-2. Click the "DELPHI-STDA Workshop" in the menue on the right hand side
-3. Set the "Number of hours" to 8.
-3. Click **Launch**, wait for the session to start, then click
+2. Click **DELPHI-STDA Workshop** in the menu on the right-hand side.
+3. Set **Number of hours** to 8.
+4. Click **Launch**, wait for the session to start, then click
    **Connect to RStudio Server**.
 
 ### 3. Point R at the workshop data
