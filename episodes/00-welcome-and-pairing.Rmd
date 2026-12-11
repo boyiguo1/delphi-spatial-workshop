@@ -37,7 +37,7 @@ design and sample-level replication.
 ```mermaid
 flowchart TB
     accTitle: {Workshop concept map}
-    accDescr: {Study design and a shared SpatialExperiment foundation lead to sequencing-based and imaging-based workflows, which feed spatial statistics and guiding principles.}
+    accDescr: {Study design and a shared SpatialExperiment foundation lead to sequencing-based and imaging-based workflows, which lead to guiding principles.}
     D["Study design<br/>Biological question · tissue · replication<br/>Experimental unit vs. observational unit"]
     S["Shared data foundation<br/>SpatialExperiment: counts, annotations,<br/>coordinates and images"]
     P{"Platform and<br/>measurement unit"}
@@ -68,26 +68,7 @@ flowchart TB
     P --> V1
     P --> I1
 
-    subgraph STAT["Spatial statistics and comparisons"]
-      direction TB
-      T1["Spatial autocorrelation<br/>Moran's I · join counts"]
-      T2["Point patterns<br/>Intensity · Ripley's K · nearest-neighbor G"]
-      T3["Differential spatial patterns<br/>Compare gene patterns across conditions<br/>using sample × domain summaries"]
-      T4["Differential colocalization<br/>Compare cell-type associations across conditions<br/>while accounting for patients and images"]
-      T1 --> T3
-      T2 --> T4
-    end
-
-    V4 --> T1
-    V3 --> T1
-    V4 --> T3
-    I4 --> T2
-    I5 --> T1
-    I6 --> T2
-
     G["Guiding principles<br/>Inspect tissue and plot results in space<br/>Check segmentation, references and neighborhood scale<br/>Use independent samples or patients for condition-level inference"]
-    T3 --> G
-    T4 --> G
     V5 --> G
     I6 --> G
 
@@ -95,13 +76,11 @@ flowchart TB
     classDef decision fill:#fff0c7,stroke:#a77513,color:#392900,stroke-width:2px
     classDef seq fill:#dceefa,stroke:#337da8,color:#102c3d
     classDef imaging fill:#e0f3e7,stroke:#39835a,color:#153523
-    classDef stats fill:#fbe8d8,stroke:#b77737,color:#3b240f
     classDef principle fill:#f9dfe3,stroke:#a94959,color:#3b1720,stroke-width:2px
     class D,S foundation
     class P decision
     class V1,V2,V3,V4,V5 seq
     class I1,I2,I3,I4,I5,I6 imaging
-    class T1,T2,T3,T4 stats
     class G principle
 ```
 
@@ -246,7 +225,7 @@ is(spe)[1:4]
 ```
 
 This is why one object can pass through quality control, normalization,
-clustering and spatial statistics, even though each step uses a different
+clustering and neighborhood analysis, even though each step uses a different
 package.
 
 **Coordinated releases.** Bioconductor publishes a new release twice a year.

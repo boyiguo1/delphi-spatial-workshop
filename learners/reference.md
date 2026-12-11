@@ -23,11 +23,9 @@ Transcriptomics Analysis with Bioconductor* (OSTA), v1.2.2, Bioconductor 3.23.
 | Episode(s) | Dataset | Source |
 |---|---|---|
 | 1.3, 2.1–2.4 | Visium, human DLPFC (sample 151673) | Maynard et al. 2021, *Nat Neurosci*, <https://doi.org/10.1038/s41593-020-00787-0> |
-| 1.4, 3.x, 4.1–4.2 | Xenium, human breast cancer (rep. 1) | Janesick et al. 2023, *Nat Commun*, <https://doi.org/10.1038/s41467-023-43458-x> |
+| 1.4, 3.x | Xenium, human breast cancer (rep. 1) | Janesick et al. 2023, *Nat Commun*, <https://doi.org/10.1038/s41467-023-43458-x> |
 | 2.5 | Visium + Chromium, human breast cancer | Janesick et al. 2023 (as above) |
 | 2.6 | Visium HD, human colorectal cancer | de Oliveira et al. 2025, *Nat Genet*, <https://doi.org/10.1038/s41588-025-02193-3> |
-| 4.3 | Stereo-seq, axolotl brain regeneration | Wei et al. 2022, *Science*, <https://doi.org/10.1126/science.abp9444> |
-| 4.4 | IMC, human pancreas (type 1 diabetes) | Damond et al. 2019, *Cell Metab*, <https://doi.org/10.1016/j.cmet.2018.11.014> |
 
 ## Glossary
 

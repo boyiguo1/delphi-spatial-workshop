@@ -267,8 +267,8 @@ number of genes below an FDR cut-off.
 The two tools complement each other. `scoreMarkers.se()` gives pairwise
 effect sizes, so it tells you **what each domain is**. `DESpace` gives one
 test per gene across all domains, so it tells you **which genes follow the
-domain structure**. The same test, extended to several samples, returns in
-4.3 to find genes whose spatial pattern changes between conditions.
+domain structure**. Extended to several samples, the same test can find
+genes whose spatial pattern changes between conditions.
 
 :::::::::::::::::::::::::::::::::::::::::: callout
 
