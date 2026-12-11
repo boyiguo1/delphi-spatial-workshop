@@ -607,6 +607,21 @@ a clustering method that uses this information with one that does not, and
 then finds the genes that define each domain and the genes whose
 expression follows the domains.
 
+### How spatially-aware clustering methods use space
+
+Spatially-aware clustering methods differ in *where* they use the spatial
+information. [Figure 2 of Panwar et al. (2026)][panwar-fig2] sorts them into
+three groups: methods that work at the **expression level**, producing
+spatially informed expression values; methods that work at the
+**representation level**, producing a spatially informed embedding that any
+nonspatial clustering method can then use; and methods with a **tailored**
+model that uses expression and neighborhood information together. The
+figure also shows the spatial inputs methods take (2D or 3D coordinates, a
+neighborhood graph, or time as well) and how they define a neighborhood: by
+the number of neighbors *k*, by a radius *r*, at several radii at once, or
+with weights that favor the closest neighbors. Keep these groups in mind as
+you meet BayesSpace and Banksy below.
+
 ### Setup
 
 ```{r}
@@ -834,6 +849,7 @@ fast and interpretable, but only as good as the domains.
 [banksy]: https://bioconductor.org/packages/Banksy
 [banksy-paper]: https://doi.org/10.1038/s41588-024-01664-3
 [panwar]: https://doi.org/10.1038/s41588-026-02812-7
+[panwar-fig2]: https://www.nature.com/articles/s41588-026-02812-7/figures/2
 [despace]: https://bioconductor.org/packages/DESpace
 [cai]: https://doi.org/10.1093/bioinformatics/btae027
 
@@ -848,12 +864,6 @@ spot's counts are therefore a **mixture** of several cells.
 per spot. It uses an annotated single-cell (or single-nucleus) reference from
 the same tissue.
 
-We use a human breast cancer Visium section with a matched Chromium
-scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
-**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
-OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
-overview of 18 other methods.
-
 Deconvolution complements the spatial domains from 2.4. A domain tells you
 that a set of spots is similar. Deconvolution tells you what those spots are
 made of: for example, 60% tumor cells, 30% stroma and 10% T cells. To run it
@@ -861,6 +871,12 @@ you need two inputs that share genes: the spot-level counts, and a
 single-cell reference whose cells are already labeled by cell type. The
 reference is the most important choice you make, because the method can
 only find cell types that are in it.
+
+Here, we use a human breast cancer Visium section with a matched Chromium
+scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
+**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
+OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
+overview of 18 other methods.
 
 ### Setup
 
@@ -996,6 +1012,15 @@ and points to three independent comparisons of methods:
 - **Review:** [Gaspard-Boulinc et al. (2025)][gaspard], *Nature Reviews
   Genetics*. Compares the capabilities of current methods, with a
   continuously updated interactive table to help with method selection.
+- **Method:** [Lee et al. (2026)][rescue], *Nature Communications*
+  ("RESCUE"). Deconvolution can only assign a spot's counts to cell types
+  that are in the reference, so expression from cell types missing from (or
+  rare in) the scRNA-seq reference is left unexplained. RESCUE **recovers
+  these unattributed expression patterns** from the spatial data itself,
+  including expression from fragile or underrepresented cell types,
+  subcellular structures such as neurites, and extracellular RNA. This
+  makes inference more robust when the reference is incomplete. It was
+  validated on MERFISH data from the honey bee brain.
 
 [janesick]: https://doi.org/10.1038/s41467-023-43458-x
 [spacexr]: https://bioconductor.org/packages/spacexr
@@ -1005,6 +1030,7 @@ and points to three independent comparisons of methods:
 [li-bench]: https://doi.org/10.1038/s41467-023-37168-7
 [spotless]: https://doi.org/10.7554/eLife.88431
 [gaspard]: https://doi.org/10.1038/s41576-025-00845-y
+[rescue]: https://doi.org/10.1038/s41467-026-71720-5
 
 
 ## 2.6 Visium HD (Instructor Demo)
