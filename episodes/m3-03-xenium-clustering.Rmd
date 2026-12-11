@@ -94,6 +94,27 @@ session. If the timing test was slower, skip ahead: everyone loads
 
 ## Banksy: expression + neighborhood
 
+![How Banksy works. (a) For each cell *i*, Banksy stacks three blocks into a
+neighbor-augmented expression matrix: the cell's own expression (weighted by
+√(1 − λ)), the mean expression of its neighbors (√(2λ/3)), and the magnitude
+of the expression gradient across its neighborhood (√(λ/3)). (b) The
+gradient is computed with an azimuthal Gabor filter. (c) Two cell types that
+look alike on their own expression (λ = 0, conventional single-cell
+clustering) separate once the neighborhood is added (λ = 0.3), because they
+sit in different microenvironments. Figure: [Singhal et al.
+(2024)][banksy-paper], *Nature Genetics*, CC BY 4.0.](fig/banksy-overview.png){width="700px"
+alt="Three-panel schematic of Banksy. Panel a: cells in physical space, with
+cell i outlined in purple and its neighbors in red, feed a matrix with three
+stacked blocks across all cells: the cell's own expression weighted by the
+square root of 1 minus lambda, the mean expression in the local
+neighborhood weighted by the square root of 2 lambda over 3, and the
+magnitude of the expression gradient weighted by the square root of lambda
+over 3. Panel b: real and imaginary components of an azimuthal Gabor
+filter. Panel c: a tissue slice with a zone A and a zone B
+microenvironment; plotted on own expression alone, cell types 1 and 2
+overlap (lambda 0), while adding mean neighborhood expression as a second
+axis separates them (lambda 0.3)."}
+
 [`Banksy`][banksy] ([Singhal et al., 2024][banksy-paper]) augments each cell's
 expression with the **average expression of its spatial neighbors**, and
 optionally a gradient term. The parameter `lambda` sets the mix. The Banksy
@@ -137,10 +158,10 @@ cells rather than reorganizing the clusters.
 
 ## Compare in space
 
-```{r, fig.width=12, fig.height=4.5}
+```{r, fig.width=8, fig.height=15}
 lapply(c("Label", "Leiden", "Banksy"), \(.)
     plotCoords(spe, annotate = ., point_size = 0.1) + ggtitle(.)) |>
-    wrap_plots(nrow = 1) &
+    wrap_plots(ncol = 1) &
     theme(legend.key.size = unit(0, "lines")) &
     scale_color_manual(values = unname(pals::trubetskoy()))
 ```
