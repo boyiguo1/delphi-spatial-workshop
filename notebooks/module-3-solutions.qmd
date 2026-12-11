@@ -84,12 +84,6 @@ tissue or question, and that choice shapes the analysis.
 - Annotation depends on whether the panel contains markers for each cell type
   you care about.
 
-### Negative controls
-
-Xenium panels include **negative-control probes** (target no gene) and
-**unused codewords**. Counts on these estimate background noise per cell. A
-cell with control counts is a candidate for removal, as we will do next.
-
 ### Challenge 1: Think-pair-share (3 min)
 
 In a Xenium breast tumor, you find a cluster of "macrophages" that also
@@ -120,6 +114,25 @@ different neighborhoods. Combined with a targeted panel, this means the
 analysis steps you know from scRNA-seq still apply, but each needs a little
 extra care. The next episodes go through them in turn.
 
+### Further reading
+
+- **Benchmark:** [Martínez-de-Morentin et al. (2026)][seg-bench], *Nature
+  Methods*. Compares 11 image-based, transcript-based and multimodal
+  segmentation methods on 15 datasets from 5 technologies and 12 human and
+  mouse tissues. No method is best everywhere: performance varies by dataset,
+  technology and metric, with trade-offs between capturing every transcript
+  and keeping each cell's expression pure. The choice of segmentation changes
+  downstream results such as cell-type specificity, transcript contamination
+  and ligand-receptor inference. A Nextflow pipeline lets you run the same
+  evaluation on your own data.
+- **Perspective:** [Chen et al. (2026)][ist-bias], *bioRxiv* (preprint, not
+  yet peer reviewed). Sorts the technical biases of imaging spatial
+  transcriptomics into experimental sources (such as sample preservation and
+  which part of the tissue is sampled) and computational sources (such as
+  z-stack registration and stitching fields of view). Shows with public
+  datasets how these biases can add up, and proposes a count model that
+  describes them together.
+
 [osta-seg]: https://www.bioconductor.org/books/release/OSTA/pages/img-segmentation.html
 [cellpose]: https://doi.org/10.1038/s41592-020-01018-x
 [baysor]: https://doi.org/10.1038/s41587-021-01044-w
@@ -130,6 +143,9 @@ extra care. The next episodes go through them in turn.
 [atta]: https://doi.org/10.1186/s13059-024-03303-w
 [bhuva]: https://doi.org/10.1186/s13059-024-03241-7
 [osta-imgproc]: https://www.bioconductor.org/books/release/OSTA/pages/img-intermediate-processing.html
+[xenium-workflow]: https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png
+[seg-bench]: https://doi.org/10.1038/s41592-026-03272-x
+[ist-bias]: https://doi.org/10.64898/2026.10.16.759529
 
 
 ## 3.2 Cell-level Quality Control
@@ -159,6 +175,46 @@ ws_data <- Sys.getenv("WS_DATA")
 xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
 dim(xen)
 ```
+
+### A first look at the tissue
+
+Each column of `xen` is a segmented cell, and `spatialCoords(xen)` holds its
+centroid in µm. Plotting every centroid draws the tissue. The red box marks
+the window we zoom into next.
+
+```{r}
+p_all <- plotCoords(xen, point_size = 0, y_reverse = FALSE) +
+    annotate("rect", xmin = 2500, xmax = 3500, ymin = 1500, ymax = 2500,
+        fill = NA, col = "red") +
+    ggtitle("All cells")
+p_all
+```
+
+Dense, dark areas are tightly packed tumor nests and ducts. The paler areas
+between them are stroma, where cells are sparser. Now zoom into the 1 × 1 mm
+window and color the cells by the counts of three panel genes: *ERBB2*
+(HER2, the tumor marker), *PTPRC* (CD45, immune cells) and *ACTA2* (smooth
+muscle actin, myoepithelial cells and fibroblasts).
+
+```{r}
+xy <- spatialCoords(xen)
+in_box <- xy[, 1] > 2500 & xy[, 1] < 3500 & xy[, 2] > 1500 & xy[, 2] < 2500
+roi <- xen[, in_box]
+ncol(roi)
+
+genes <- c("ERBB2", "PTPRC", "ACTA2")
+lapply(genes, \(g)
+    plotCoords(roi, annotate = g, point_size = 0.5, y_reverse = FALSE) +
+        scale_color_gradientn(colors = pals::parula(), trans = "log1p") +
+        ggtitle(g)) |>
+    wrap_plots(nrow = 1)
+```
+
+Each gene marks a different compartment: *ERBB2* fills the tumor nest at the
+bottom right, *PTPRC* picks out a cluster of immune cells at the top left,
+and *ACTA2* traces a band of stromal cells between them. The color scale is
+logarithmic because a few cells have far higher counts than the rest. Keep
+this picture in mind: QC metrics also vary between these compartments.
 
 ### QC metrics
 
@@ -353,6 +409,7 @@ the threshold is too strict.
 [osta-imgqc]: https://www.bioconductor.org/books/release/OSTA/pages/img-quality-control.html
 [osca]: https://doi.org/10.1038/s41592-019-0654-x
 [spacetrooper]: https://doi.org/10.64898/2025.12.24.696336
+[xenium-codebook]: https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717794996/software-support/Xenium-panels/InSitu_CodebookOverview.png
 
 
 ## 3.3 Normalization and Clustering of Cells
@@ -465,7 +522,7 @@ cells rather than reorganizing the clusters.
 ```{r}
 lapply(c("Label", "Leiden", "Banksy"), \(.)
     plotCoords(spe, annotate = ., point_size = 0.1) + ggtitle(.)) |>
-    wrap_plots(nrow = 1) &
+    wrap_plots(ncol = 1) &
     theme(legend.key.size = unit(0, "lines")) &
     scale_color_manual(values = unname(pals::trubetskoy()))
 ```
@@ -586,12 +643,20 @@ shows how well the two agree.
 
 ```{r}
 tab <- table(cluster = spe$k, label = spe$Label)
-round(100 * prop.table(tab, 1))      # % of each cluster in each label
+pct <- round(100 * prop.table(tab, 1))   # % of each cluster in each label
+
+pheatmap(pct, cluster_rows = FALSE, cluster_cols = FALSE,
+    color = colorRampPalette(c("white", "#6BAED6", "#2171B5"))(100),
+    display_numbers = ifelse(pct >= 10, pct, ""),   # label cells >= 10%
+    number_color = "black", fontsize_number = 8, angle_col = 90,
+    main = "% of each cluster in each reference label")
 ```
 
-Each row adds up to 100%. A row dominated by one label is a cluster that
-maps cleanly onto one reference cell type. A row spread over several labels
-needs investigating. Keep in mind that the reference is also the output of
+Each row (cluster) adds up to 100%, and the numbers show the labels that
+hold at least 10% of it. A row with one dark cell is a cluster that maps
+cleanly onto one reference cell type, such as cluster 4 (invasive tumor) or
+cluster 13 (stromal). A row spread over several lighter cells, such as
+cluster 3, needs investigating. Keep in mind that the reference is also the output of
 an analysis, with its own choices and errors. Agreement is reassuring.
 Disagreement is not automatically our mistake.
 
@@ -643,10 +708,23 @@ checks, with mixed markers, several reference labels or locations along
 interfaces, are often artifacts of segmentation or QC rather than new cell
 types. Check their QC metrics before giving them a biological name.
 
+### Further reading
+
+- **Method:** [Fang et al. (2025)][spatransfer], *bioRxiv* ("spaTransfer";
+  preprint, not yet peer reviewed). Transfers **cell-type or spatial-domain
+  labels** from an annotated reference dataset to a new one, even when the
+  two were measured at different resolutions or on different platforms. It
+  learns factors linked to each label in the reference with non-negative
+  matrix factorization (NMF), projects them into the new dataset, and
+  predicts each observation's label from the factors. The factors keep the
+  transfer interpretable. Demonstrated on two human brain tissues; available
+  as an R package.
+
 [janesick]: https://doi.org/10.1038/s41467-023-43458-x
 [singler]: https://doi.org/10.1038/s41590-018-0276-y
 [osta-xenium]: https://www.bioconductor.org/books/release/OSTA/pages/img-workflow-xenium.html
 [osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html
+[spatransfer]: https://doi.org/10.64898/2025.12.12.694021
 
 
 ## 3.5 Neighborhood Analysis
@@ -658,6 +736,8 @@ combinations of cell types recur in different parts of the tissue? Every
 question of this kind starts from a definition of a cell's **neighbors**.
 This episode looks at two definitions, then uses neighbors to group cells
 by their surroundings.
+
+An illustration of neighborhood definitions can be found in panel c of [Figure 2 of Panwar et al. (2026)][panwar-fig2].
 
 ### Setup
 
@@ -676,6 +756,35 @@ spe$k <- colLabels(spe)
 theme_xy <- list(coord_equal(expand = FALSE), theme_void(),
     theme(panel.background = element_rect(fill = "black")))
 ```
+
+### The sample
+
+We continue with the Xenium breast cancer section and its Banksy clusters
+from 3.3. The left map colors every cell by its cluster. The right map
+highlights the two clusters used in the next section: cluster 1 (mostly
+"DCIS_2" in the reference labels of 3.4) and cluster 4 ("Invasive_Tumor").
+
+```{r}
+df0 <- data.frame(spatialCoords(spe), k = spe$k)
+df0$role <- ifelse(df0$k == 1, "1 (source)",
+    ifelse(df0$k == 4, "4 (target)", "other"))
+
+ggplot(df0, aes(x_centroid, y_centroid, col = k)) +
+    scale_color_manual(values = unname(pals::trubetskoy(nlevels(df0$k)))) +
+    ggtitle("Banksy clusters") +
+ggplot(df0, aes(x_centroid, y_centroid, col = role)) +
+    scale_color_manual(values = c("1 (source)" = "gold",
+        "4 (target)" = "cyan", other = "grey30")) +
+    ggtitle("Clusters 1 and 4") +
+plot_layout(nrow = 1) &
+    geom_point(shape = 16, size = 0) & theme_xy &
+    guides(col = guide_legend(override.aes = list(size = 2)))
+```
+
+The two clusters occupy different parts of the tissue: cluster 1 fills the
+ducts (ductal carcinoma *in situ*), while cluster 4 forms the large invasive
+tumor region. Keep this layout in mind when you compare the neighbor counts
+below.
 
 ### Defining neighbors
 
@@ -817,6 +926,7 @@ the contexts, so choose it to match the structures you want to find.
 [osta-nbh]: https://www.bioconductor.org/books/release/OSTA/pages/img-neighborhood-analysis.html
 [imcrtools]: https://doi.org/10.1038/s41596-023-00881-0
 [schurch]: https://doi.org/10.1016/j.cell.2020.07.005
+[panwar-fig2]: https://www.nature.com/articles/s41588-026-02812-7/figures/2
 
 
 ## 3.6 Cell-type Colocalization

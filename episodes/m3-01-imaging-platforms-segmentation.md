@@ -29,6 +29,22 @@ neighborhoods.
 
 ## From molecules to cells
 
+![The Xenium in situ workflow. Tissue sections are fixed and permeabilized
+(fresh frozen) or deparaffinized (FFPE); gene-specific probes hybridize to
+RNA and are amplified by rolling circle amplification (Xenium v1 or Xenium
+Prime assay). On the Xenium Analyzer, fluorescent probes are hybridized,
+imaged and removed over many cycles, and each molecule's color sequence
+across cycles is decoded into a gene. Figure: [10x Genomics][xenium-workflow].](https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png){width="700px"
+alt="Diagram of the 10x Genomics Xenium in situ workflow in two rows. Top row:
+sample preparation of fresh frozen or FFPE tissue sections on a slide, then
+two alternative assays. Xenium v1: probe hybridization, ligation and primer
+hybridization, rolling circle amplification product. Xenium Prime: priming
+oligo hybridization, probe hybridization, ligation and amplification,
+rolling circle amplification product. Bottom row: optional antibody
+staining, the Xenium Analyzer, a cycle of fluorescent probes, probe
+hybridization, automated slide imaging and probe removal, a color code
+read over cycles 1 to N, and data visualization on a screen."}
+
 Imaging-based platforms detect individual RNA molecules *in situ*. To get a
 cell-by-gene matrix, the instrument must decide **which cell each molecule
 belongs to**. This is cell segmentation.
@@ -97,15 +113,6 @@ tissue or question, and that choice shapes the analysis.
 - Annotation depends on whether the panel contains markers for each cell type
   you care about.
 
-:::::::::::::::::::::::::::::::::::::::::: callout
-
-## Negative controls
-
-Xenium panels include **negative-control probes** (target no gene) and
-**unused codewords**. Counts on these estimate background noise per cell. A
-cell with control counts is a candidate for removal, as we will do next.
-
-::::::::::::::::::::::::::::::::::::::::::::::::::
 
 ::::::::::::::::::::::::::::::::::::: challenge
 
@@ -143,6 +150,25 @@ different neighborhoods. Combined with a targeted panel, this means the
 analysis steps you know from scRNA-seq still apply, but each needs a little
 extra care. The next episodes go through them in turn.
 
+## Further reading
+
+- **Benchmark:** [Martínez-de-Morentin et al. (2026)][seg-bench], *Nature
+  Methods*. Compares 11 image-based, transcript-based and multimodal
+  segmentation methods on 15 datasets from 5 technologies and 12 human and
+  mouse tissues. No method is best everywhere: performance varies by dataset,
+  technology and metric, with trade-offs between capturing every transcript
+  and keeping each cell's expression pure. The choice of segmentation changes
+  downstream results such as cell-type specificity, transcript contamination
+  and ligand-receptor inference. A Nextflow pipeline lets you run the same
+  evaluation on your own data.
+- **Perspective:** [Chen et al. (2026)][ist-bias], *bioRxiv* (preprint, not
+  yet peer reviewed). Sorts the technical biases of imaging spatial
+  transcriptomics into experimental sources (such as sample preservation and
+  which part of the tissue is sampled) and computational sources (such as
+  z-stack registration and stitching fields of view). Shows with public
+  datasets how these biases can add up, and proposes a count model that
+  describes them together.
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Imaging-based data are only as good as their cell segmentation.
@@ -162,3 +188,6 @@ extra care. The next episodes go through them in turn.
 [atta]: https://doi.org/10.1186/s13059-024-03303-w
 [bhuva]: https://doi.org/10.1186/s13059-024-03241-7
 [osta-imgproc]: https://www.bioconductor.org/books/release/OSTA/pages/img-intermediate-processing.html
+[xenium-workflow]: https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png
+[seg-bench]: https://doi.org/10.1038/s41592-026-03272-x
+[ist-bias]: https://doi.org/10.64898/2026.10.16.759529

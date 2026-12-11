@@ -140,8 +140,6 @@ is the number of **EUs**, not the number of spots or cells. Treating
 that don't generalize. In single-cell data, methods that aggregate cells per
 sample before testing ("pseudo-bulk") control false discoveries much better
 than methods that treat cells as replicates ([Squair et al., 2021][squair]).
-Module 4 returns to this with multi-sample methods that test at the sample
-level.
 
 Other design points:
 

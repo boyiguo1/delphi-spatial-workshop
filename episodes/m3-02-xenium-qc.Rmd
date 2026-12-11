@@ -53,6 +53,46 @@ xen <- readRDS(file.path(ws_data, "m1_xenium_raw.rds"))
 dim(xen)
 ```
 
+## A first look at the tissue
+
+Each column of `xen` is a segmented cell, and `spatialCoords(xen)` holds its
+centroid in µm. Plotting every centroid draws the tissue. The red box marks
+the window we zoom into next.
+
+```{r}
+p_all <- plotCoords(xen, point_size = 0, y_reverse = FALSE) +
+    annotate("rect", xmin = 2500, xmax = 3500, ymin = 1500, ymax = 2500,
+        fill = NA, col = "red") +
+    ggtitle("All cells")
+p_all
+```
+
+Dense, dark areas are tightly packed tumor nests and ducts. The paler areas
+between them are stroma, where cells are sparser. Now zoom into the 1 × 1 mm
+window and color the cells by the counts of three panel genes: *ERBB2*
+(HER2, the tumor marker), *PTPRC* (CD45, immune cells) and *ACTA2* (smooth
+muscle actin, myoepithelial cells and fibroblasts).
+
+```{r, fig.width = 12, fig.height = 4, message = FALSE}
+xy <- spatialCoords(xen)
+in_box <- xy[, 1] > 2500 & xy[, 1] < 3500 & xy[, 2] > 1500 & xy[, 2] < 2500
+roi <- xen[, in_box]
+ncol(roi)
+
+genes <- c("ERBB2", "PTPRC", "ACTA2")
+lapply(genes, \(g)
+    plotCoords(roi, annotate = g, point_size = 0.5, y_reverse = FALSE) +
+        scale_color_gradientn(colors = pals::parula(), trans = "log1p") +
+        ggtitle(g)) |>
+    wrap_plots(nrow = 1)
+```
+
+Each gene marks a different compartment: *ERBB2* fills the tumor nest at the
+bottom right, *PTPRC* picks out a cluster of immune cells at the top left,
+and *ACTA2* traces a band of stromal cells between them. The color scale is
+logarithmic because a few cells have far higher counts than the rest. Keep
+this picture in mind: QC metrics also vary between these compartments.
+
 ## QC metrics
 
 Xenium already provides `total_counts`, `cell_area` and control-probe counts.
@@ -131,6 +171,18 @@ counts them for each cell:
 - **Control codewords** (`control_codeword_counts`) are barcodes in the
   codebook that no probe uses. A molecule decoded as one of them is a
   decoding error.
+
+![The Xenium codebook. Each probe set is assigned a **codeword**: a pattern
+of colors, with some cycles left dark (gray), read over the imaging cycles
+1 to *N*. With gene splitting, a gene's probe sets get separate codewords;
+without it, they share one. Codewords that no probe set uses are the control
+codewords: a molecule decoded as one of them is a decoding error.
+Figure: [10x Genomics][xenium-codebook].](https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717794996/software-support/Xenium-panels/InSitu_CodebookOverview.png){width="700px"
+alt="Table titled Xenium Codebook with imaging cycles 1, 2, 3, 4 to N as
+columns. Under Gene Splitting, gene 1 has three probe sets, each with its own
+row of colored or gray amplification products across cycles, labeled
+codewords 1, 2 and 3. Under No Splitting, probe sets 1, 2 and 3 of gene 1
+are combined and share a single color pattern, labeled codeword 1."}
 
 These counts are kept out of the gene count matrix, so they do not affect
 `sum` or `detected`. In a good cell both should be zero or close to it. A
@@ -273,3 +325,4 @@ the threshold is too strict.
 [osta-imgqc]: https://www.bioconductor.org/books/release/OSTA/pages/img-quality-control.html
 [osca]: https://doi.org/10.1038/s41592-019-0654-x
 [spacetrooper]: https://doi.org/10.64898/2025.12.24.696336
+[xenium-codebook]: https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717794996/software-support/Xenium-panels/InSitu_CodebookOverview.png

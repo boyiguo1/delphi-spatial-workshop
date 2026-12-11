@@ -34,6 +34,8 @@ question of this kind starts from a definition of a cell's **neighbors**.
 This episode looks at two definitions, then uses neighbors to group cells
 by their surroundings.
 
+An illustration of neighborhood definitions can be found in panel c of [Figure 2 of Panwar et al. (2026)][panwar-fig2].
+
 ## Setup
 
 ```{r, message=FALSE, warning=FALSE}
@@ -51,6 +53,35 @@ spe$k <- colLabels(spe)
 theme_xy <- list(coord_equal(expand = FALSE), theme_void(),
     theme(panel.background = element_rect(fill = "black")))
 ```
+
+## The sample
+
+We continue with the Xenium breast cancer section and its Banksy clusters
+from 3.3. The left map colors every cell by its cluster. The right map
+highlights the two clusters used in the next section: cluster 1 (mostly
+"DCIS_2" in the reference labels of 3.4) and cluster 4 ("Invasive_Tumor").
+
+```{r, fig.width=12, fig.height=5}
+df0 <- data.frame(spatialCoords(spe), k = spe$k)
+df0$role <- ifelse(df0$k == 1, "1 (source)",
+    ifelse(df0$k == 4, "4 (target)", "other"))
+
+ggplot(df0, aes(x_centroid, y_centroid, col = k)) +
+    scale_color_manual(values = unname(pals::trubetskoy(nlevels(df0$k)))) +
+    ggtitle("Banksy clusters") +
+ggplot(df0, aes(x_centroid, y_centroid, col = role)) +
+    scale_color_manual(values = c("1 (source)" = "gold",
+        "4 (target)" = "cyan", other = "grey30")) +
+    ggtitle("Clusters 1 and 4") +
+plot_layout(nrow = 1) &
+    geom_point(shape = 16, size = 0) & theme_xy &
+    guides(col = guide_legend(override.aes = list(size = 2)))
+```
+
+The two clusters occupy different parts of the tissue: cluster 1 fills the
+ducts (ductal carcinoma *in situ*), while cluster 4 forms the large invasive
+tumor region. Keep this layout in mind when you compare the neighbor counts
+below.
 
 ## Defining neighbors
 
@@ -212,3 +243,4 @@ the contexts, so choose it to match the structures you want to find.
 [osta-nbh]: https://www.bioconductor.org/books/release/OSTA/pages/img-neighborhood-analysis.html
 [imcrtools]: https://doi.org/10.1038/s41596-023-00881-0
 [schurch]: https://doi.org/10.1016/j.cell.2020.07.005
+[panwar-fig2]: https://www.nature.com/articles/s41588-026-02812-7/figures/2

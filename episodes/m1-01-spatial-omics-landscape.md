@@ -71,7 +71,7 @@ molecules are assigned to cells.
 single molecules). **Weakness:** only the genes on the panel are measured,
 and errors in cell segmentation propagate into every downstream step.
 
-![Xenium in situ workflow from 10x Genomics: probe hybridization, imaging and cell segmentation.](https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png){alt="Diagram of the 10x Genomics Xenium in situ workflow, showing probe hybridization, imaging and segmentation steps."}
+![Xenium in situ workflow: sample preparation, probe hybridization and amplification, then repeated cycles of fluorescent probing and imaging that decode each molecule's gene. Figure: 10x Genomics.](https://cdn.10xgenomics.com/image/upload/q_auto/f_auto/v1717125490/software-support/Xenium-onboard-analysis/InSitu_workflow_combined.png){alt="Diagram of the 10x Genomics Xenium in situ workflow: sample preparation of tissue sections, probe hybridization and rolling circle amplification (Xenium v1 or Xenium Prime assay), then cycles of fluorescent probe hybridization, imaging and probe removal on the Xenium Analyzer, decoding over cycles, and data visualization."}
 
 
 
