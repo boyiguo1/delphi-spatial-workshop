@@ -21,8 +21,8 @@ someone who has a working session, so you can still take part fully.
 ### 2. Start an RStudio session
 
 1. In Open OnDemand, choose **Interactive Apps → RStudio Server**.
-2. Use the settings your instructor emailed you (account, partition, number of
-   cores, memory, and the workshop R environment).
+2. Click the "DELPHI-STDA Workshop" in the menue on the right hand side
+3. Set the "Number of hours" to 8.
 3. Click **Launch**, wait for the session to start, then click
    **Connect to RStudio Server**.
 
@@ -34,7 +34,7 @@ this **once** in the RStudio console. Replace the path with the one in the
 instructor's email, which you will receive before the workshop:
 
 ```r
-cat('WS_DATA="/path/to/shared/spatial-workshop/data"\n',
+cat('WS_DATA="/uufs/chpc.utah.edu/common/home/instructor_uid/spatial-workshop/data"\n',
     file = "~/.Renviron", append = TRUE)
 ```
 
