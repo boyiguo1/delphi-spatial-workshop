@@ -82,14 +82,22 @@ This dataset comes with a published annotation in `spe$Label`, from
 single-cell (scFFPE-seq) data. Cross-tabulating our clusters against it
 shows how well the two agree.
 
-```{r}
+```{r, fig.width=9, fig.height=7}
 tab <- table(cluster = spe$k, label = spe$Label)
-round(100 * prop.table(tab, 1))      # % of each cluster in each label
+pct <- round(100 * prop.table(tab, 1))   # % of each cluster in each label
+
+pheatmap(pct, cluster_rows = FALSE, cluster_cols = FALSE,
+    color = colorRampPalette(c("white", "#6BAED6", "#2171B5"))(100),
+    display_numbers = ifelse(pct >= 10, pct, ""),   # label cells >= 10%
+    number_color = "black", fontsize_number = 8, angle_col = 90,
+    main = "% of each cluster in each reference label")
 ```
 
-Each row adds up to 100%. A row dominated by one label is a cluster that
-maps cleanly onto one reference cell type. A row spread over several labels
-needs investigating. Keep in mind that the reference is also the output of
+Each row (cluster) adds up to 100%, and the numbers show the labels that
+hold at least 10% of it. A row with one dark cell is a cluster that maps
+cleanly onto one reference cell type, such as cluster 4 (invasive tumor) or
+cluster 13 (stromal). A row spread over several lighter cells, such as
+cluster 3, needs investigating. Keep in mind that the reference is also the output of
 an analysis, with its own choices and errors. Agreement is reassuring.
 Disagreement is not automatically our mistake.
 
@@ -151,6 +159,18 @@ checks, with mixed markers, several reference labels or locations along
 interfaces, are often artifacts of segmentation or QC rather than new cell
 types. Check their QC metrics before giving them a biological name.
 
+## Further reading
+
+- **Method:** [Fang et al. (2025)][spatransfer], *bioRxiv* ("spaTransfer";
+  preprint, not yet peer reviewed). Transfers **cell-type or spatial-domain
+  labels** from an annotated reference dataset to a new one, even when the
+  two were measured at different resolutions or on different platforms. It
+  learns factors linked to each label in the reference with non-negative
+  matrix factorization (NMF), projects them into the new dataset, and
+  predicts each observation's label from the factors. The factors keep the
+  transfer interpretable. Demonstrated on two human brain tissues; available
+  as an R package.
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - Combine marker scores, reference labels and spatial plots to annotate
@@ -165,3 +185,4 @@ types. Check their QC metrics before giving them a biological name.
 [singler]: https://doi.org/10.1038/s41590-018-0276-y
 [osta-xenium]: https://www.bioconductor.org/books/release/OSTA/pages/img-workflow-xenium.html
 [osta-clust]: https://www.bioconductor.org/books/release/OSTA/pages/ind-clustering.html
+[spatransfer]: https://doi.org/10.64898/2025.12.12.694021
