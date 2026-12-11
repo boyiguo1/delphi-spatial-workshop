@@ -1,0 +1,86 @@
+#------------------------------------------------------------
+# Values for this lesson.
+#------------------------------------------------------------
+
+# Which carpentry is this (swc, dc, lc, cp, incubator, lab)?
+# NOTE: this only controls the site styling/logo. This lesson is a
+# stand-alone DELPHI workshop, not an official Carpentries lesson.
+carpentry: 'incubator'
+
+# Overall title for pages.
+title: 'Spatial Transcriptomics Data Analysis with Bioconductor'
+
+# Date the lesson was created (YYYY-MM-DD, this is empty by default)
+created: 2026-12-03
+
+# Comma-separated list of keywords for the lesson
+keywords: 'spatial transcriptomics, Visium, Visium HD, Xenium, Bioconductor, SpatialExperiment, OSTA, R'
+
+# Life cycle stage of the lesson
+# possible values: pre-alpha, alpha, beta, stable
+life_cycle: 'pre-alpha'
+
+# License of the lesson materials (recommended CC-BY 4.0)
+license: 'CC-BY 4.0'
+
+# Link to the source repository for this lesson
+source: 'https://github.com/boyiguo1/delphi-spatial-workshop'
+
+# Where the rendered lesson is published (GitHub Pages under the custom
+# domain of boyiguo1.github.io; see code/deploy_site.sh)
+url: 'https://boyi-guo.com/delphi-spatial-workshop/'
+
+# Default branch of your lesson
+branch: 'main'
+
+# Who to contact if there are any issues
+# TODO: replace with the instructor contact address
+contact: 'instructor@example.edu'
+
+# Navigation ------------------------------------------------
+#
+# Episodes are grouped into modules by their file-name prefix
+# (m1-, m2-, m3-) and by the number in each episode title.
+# Module 4 (episodes/m4-*.Rmd) is kept in the repository but not built:
+# add its four episodes back here to publish it.
+episodes:
+- 00-welcome-and-pairing.Rmd
+# Module 1: Foundations
+- m1-01-spatial-omics-landscape.md
+- m1-02-experimental-design.md
+- m1-03-spatialexperiment.Rmd
+- m1-04-datasets-and-import.Rmd
+# Module 2: Sequencing-based platforms (Visium, Visium HD)
+- m2-01-visium-qc-global.Rmd
+- m2-02-visium-qc-local.Rmd
+- m2-03-normalization-features-pca.Rmd
+- m2-04-spatial-domains.Rmd
+- m2-05-deconvolution.Rmd
+- m2-06-visium-hd-demo.Rmd
+# Module 3: Imaging-based platforms (Xenium)
+- m3-01-imaging-platforms-segmentation.md
+- m3-02-xenium-qc.Rmd
+- m3-03-xenium-clustering.Rmd
+- m3-04-xenium-annotation.Rmd
+- m3-05-neighborhoods.Rmd
+- m3-06-colocalization.Rmd
+# Wrap-up
+- 99-wrap-up.md
+
+# Information for Learners
+learners:
+- setup.md
+- reference.md
+
+# Information for Instructors
+instructors:
+- instructor-notes.md
+
+# Learner Profiles
+profiles:
+ - learner-profiles.md
+
+# Customisation ---------------------------------------------
+#
+# This space below is where custom yaml items (e.g. pinning
+# sandpaper and varnish versions) should live
