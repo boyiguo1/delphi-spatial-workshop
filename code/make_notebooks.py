@@ -50,6 +50,7 @@ def convert(path, solutions):
     out = [f"## {title}", ""]
     stack = []           # open fenced-div classes
     in_code = False
+    in_figure = False
     pending_opt = False
     skip_chunk = False   # include=FALSE chunks (rendering setup) are dropped
     for line in body.splitlines():
@@ -96,7 +97,10 @@ def convert(path, solutions):
             continue
         if hidden(stack, solutions):
             continue
-        if line.startswith("!["):           # figures
+        if line.startswith("!["):           # figures, possibly over several lines
+            in_figure = True
+        if in_figure:
+            in_figure = line.strip() != ""
             continue
         if re.match(r"^\[[^\]]+\]:\s", line):  # reference-style link targets
             out.append(line)

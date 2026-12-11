@@ -27,19 +27,33 @@ knitr::opts_chunk$set(dpi = 150, fig.width = 7, fig.height = 6)
 
 ## Why deconvolve?
 
+![A Visium spot (purple, 55 µm) over H&E; spot centers are 100 µm apart (yellow); an immune cell is about 10 µm (cyan). Figure from OSTA, CC BY 4.0.](fig/seq-deconvolution.png){alt="H&E image of breast tissue with a Visium spot outlined, showing that one spot covers many cells."}
+
 A Visium spot is 55 µm wide, while a typical immune cell is about 10 µm. Each
 spot's counts are therefore a **mixture** of several cells.
 **Reference-based deconvolution** estimates the proportion of each cell type
 per spot. It uses an annotated single-cell (or single-nucleus) reference from
 the same tissue.
 
-![A Visium spot (purple, 55 µm) over H&E; spot centers are 100 µm apart (yellow); an immune cell is about 10 µm (cyan). Figure from OSTA, CC BY 4.0.](fig/seq-deconvolution.png){alt="H&E image of breast tissue with a Visium spot outlined, showing that one spot covers many cells."}
-
-We use a human breast cancer Visium section with a matched Chromium
-scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
-**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
-OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
-overview of 18 other methods.
+![Deconvolution and how it is benchmarked. A single-cell reference (cell
+type × gene) and a spatial dataset (spot × gene) go in; a deconvolution
+method such as RCTD returns a proportion matrix (cell type × spot) (c).
+Methods are evaluated on simulated spots (a, silver standard), imaging data
+(gold standard) and Visium case studies, using the metrics in (b); (d) shows
+how the choice of reference changes the predicted proportions. Figure:
+[Sang-aram et al. (2024)][spotless], *eLife*, CC BY 4.0.](fig/spotless-benchmark-overview.jpg){width="700px"
+alt="Four-panel overview of the Spotless benchmark. Panel a: a simulation
+engine turns single-cell data into simulated spots with nine artificial
+tissue patterns (silver standard, 63 datasets), alongside an imaging-based
+gold standard (3 datasets) and a 10x Visium case study (2 datasets). Panel b:
+a table of evaluation metrics (RMSE, AUPR, Jensen-Shannon divergence, rare
+cell type detection, stability against reference changes, scalability) and
+which datasets each applies to. Panel c: a single-cell reference matrix and a
+spatial spot matrix are input to deconvolution methods (Cell2location,
+DestVI, DSTG, MuSiC, RCTD, Seurat, SpatialDWLS, SPOTlight, Stereoscope,
+STRIDE, Tangram), which output a cell type by spot proportion matrix. Panel
+d: liver references from three protocols give different predicted
+proportions on annotated Visium slides."}
 
 Deconvolution complements the spatial domains from 2.4. A domain tells you
 that a set of spots is similar. Deconvolution tells you what those spots are
@@ -48,6 +62,13 @@ you need two inputs that share genes: the spot-level counts, and a
 single-cell reference whose cells are already labeled by cell type. The
 reference is the most important choice you make, because the method can
 only find cell types that are in it.
+
+Here, we use a human breast cancer Visium section with a matched Chromium
+scRNA-seq reference ([Janesick et al., 2023][janesick]) and the method
+**RCTD** ([`spacexr`][spacexr]; [Cable et al., 2022][cable]), following the
+OSTA chapter on [deconvolution][osta-deconv], which also covers CARD and an
+overview of 18 other methods.
+
 
 ## Setup
 
@@ -217,6 +238,15 @@ and points to three independent comparisons of methods:
 - **Review:** [Gaspard-Boulinc et al. (2025)][gaspard], *Nature Reviews
   Genetics*. Compares the capabilities of current methods, with a
   continuously updated interactive table to help with method selection.
+- **Method:** [Lee et al. (2026)][rescue], *Nature Communications*
+  ("RESCUE"). Deconvolution can only assign a spot's counts to cell types
+  that are in the reference, so expression from cell types missing from (or
+  rare in) the scRNA-seq reference is left unexplained. RESCUE **recovers
+  these unattributed expression patterns** from the spatial data itself,
+  including expression from fragile or underrepresented cell types,
+  subcellular structures such as neurites, and extracellular RNA. This
+  makes inference more robust when the reference is incomplete. It was
+  validated on MERFISH data from the honey bee brain.
 
 ::::::::::::::::::::::::::::::::::::: keypoints
 
@@ -236,3 +266,4 @@ and points to three independent comparisons of methods:
 [li-bench]: https://doi.org/10.1038/s41467-023-37168-7
 [spotless]: https://doi.org/10.7554/eLife.88431
 [gaspard]: https://doi.org/10.1038/s41576-025-00845-y
+[rescue]: https://doi.org/10.1038/s41467-026-71720-5

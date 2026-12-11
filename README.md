@@ -35,7 +35,8 @@ notebooks/                   one Quarto notebook per module (exercise chunks emp
 
 ## Quick start (instructor)
 
-1. Get the environment: `apptainer pull docker://ghcr.io/lmweber/deps:RELEASE_3_23`.
+1. Get the environment: R 4.6 and Bioconductor 3.24, with the packages
+   listed in `learners/setup.md` (`BiocManager::install(version = "3.24")`).
 2. Build the data: `WS_DATA=/shared/path/data Rscript code/build_checkpoints.R`.
 3. Regenerate the notebooks after you edit episodes:
    `python3 code/make_notebooks.py`.
@@ -46,6 +47,10 @@ notebooks/                   one Quarto notebook per module (exercise chunks emp
    one-episode edit well under a minute. For live preview while editing, run
    `Sys.setenv(WS_DATA = "data/checkpoints"); options(sandpaper.use_renv =
    FALSE); sandpaper::serve()`, which re-renders each episode as you save it.
+5. Check that all workshop code runs on a computer:
+   `Rscript code/run_all_code.R`. It runs every episode's code in order and
+   stops at the first error. After you edit episodes, regenerate it with
+   `Rscript code/make_all_code.R`.
 
 See `instructors/instructor-notes.md` for the full run-of-show.
 

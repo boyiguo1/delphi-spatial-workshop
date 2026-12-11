@@ -158,6 +158,26 @@ cell processes passing through them. This is why a "spot" is not a
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
 
+## Further reading
+
+- [Guo et al. (2023)][escher], *escheR: unified multi-dimensional
+  visualizations with Gestalt principles* (*Bioinformatics Advances*).
+  `plotCoords()` colors each spot or cell by one variable. The
+  [`escheR`][escher-pkg] package layers fill, outline and symbol so that
+  one spatial plot can show several variables at once, for example the
+  annotated layer as the outline and a gene's expression as the fill. It is
+  built on `ggplot2` and works directly on a `SpatialExperiment`.
+
+![`escheR` combines two views of the same tissue section: colocalization of
+*EFNA5* and *EPHA5* expression (A) and spatial domains (B). The domains are
+drawn as colored outlines (C), and the colocalization categories fill the
+spots (D). Figure: Guo et al. (2023), CC BY 4.0.](fig/escheR-overview.jpeg){width="700px"
+alt="Four panels of a Visium tissue section. A shows spots colored by whether
+they express EFNA5, EPHA5, both or neither. B shows spots colored by cortical
+layer, L1 to L6 and white matter. C shows the same layers as colored spot
+outlines only. D combines them: layer colors as outlines and gene-expression
+categories as spot fill, so both variables are visible in one plot."}
+
 ::::::::::::::::::::::::::::::::::::: keypoints
 
 - A `SpatialExperiment` is a `SingleCellExperiment` plus `spatialCoords` and
@@ -172,3 +192,5 @@ cell processes passing through them. This is why a "spot" is not a
 [maynard]: https://doi.org/10.1038/s41593-020-00787-0
 [righelli]: https://doi.org/10.1093/bioinformatics/btac299
 [osca]: https://doi.org/10.1038/s41592-019-0654-x
+[escher]: https://doi.org/10.1093/bioadv/vbad179
+[escher-pkg]: https://bioconductor.org/packages/escheR

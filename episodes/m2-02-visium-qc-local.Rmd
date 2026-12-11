@@ -58,6 +58,27 @@ spot's QC metric with those of its *k* nearest neighbors on the array. It flags 
 **relative to their local neighborhood**. This makes it robust to the
 layer-to-layer differences we saw in 2.1.
 
+![Overview of `SpotSweeper`. (a) For each spot, each QC metric is compared
+with the spot's *k* nearest neighbors through a robust local z-score (based
+on the neighbors' median and MAD), which flags local outlier spots. A
+separate step uses multiscale variance to find larger artifact regions.
+(b–e) Compared with global thresholds, the local z-scores remove layer
+differences in mitochondrial ratio (b), discard fewer high-quality spots (c),
+and detect both isolated outlier spots (d) and large technical artifacts (e).
+Figure: Totty, Hicks & Guo (2025), *Nature Methods*.](fig/SpotSweeper.webp){width="700px"
+alt="Multi-panel overview of SpotSweeper. Panel a shows the workflow: QC
+metrics (library size, unique genes, mitochondrial percent) and a k-nearest-
+neighbor neighborhood on the Visium grid feed spot-level QC (local
+z-normalization, outlier detection, visualization of flagged spots) and
+artifact-level QC (multiscale variance, classification, visualization of an
+artifact region). Panel b shows mitochondrial ratio distributions that differ
+by cortical layer, and the corresponding local z-scores, centered on zero in
+every layer. Panel c shows box plots of the percent of spots discarded per
+layer, higher and more variable with current methods than with SpotSweeper.
+Panel d shows a grid of normalized QC values and four local outlier spots
+flagged in red. Panel e shows a mitochondrial percent map and the artifact
+regions flagged in red."}
+
 For each spot and each metric, `localOutliers()` finds the spot's nearest
 neighbors, computes a z-score of the spot's value relative to those
 neighbors, and flags the spot if the score is extreme. By default it uses
@@ -137,7 +158,7 @@ The overlap is small. **Global** thresholds catch spots that are bad
 everywhere on the slide, often at the tissue edge. **Local** detection
 catches isolated spots that are bad compared with their neighbors, such as
 small tears or bubbles. It does not penalize low-count layers like white
-matter. In practice we combine both, as above.
+matter. 
 
 :::::::::::::::::::::::::
 
@@ -184,7 +205,7 @@ object for normalization in the next episode.
 
 - Local outlier detection compares each spot with its spatial neighbors and
   avoids removing biologically distinct regions.
-- Combine global and local flags, then remove spots and all-zero genes.
+- Assess both global and local flags, then strategically remove spots and all-zero genes.
 - Light filtering is usually best for spatial data.
 
 ::::::::::::::::::::::::::::::::::::::::::::::::
