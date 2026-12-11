@@ -39,8 +39,10 @@ contact: 'instructor@example.edu'
 
 # Navigation ------------------------------------------------
 #
-# Episodes are grouped into four modules by their file-name prefix
-# (m1-, m2-, m3-, m4-) and by the number in each episode title.
+# Episodes are grouped into modules by their file-name prefix
+# (m1-, m2-, m3-) and by the number in each episode title.
+# Module 4 (episodes/m4-*.Rmd) is kept in the repository but not built:
+# add its four episodes back here to publish it.
 episodes:
 - 00-welcome-and-pairing.Rmd
 # Module 1: Foundations
@@ -62,11 +64,6 @@ episodes:
 - m3-04-xenium-annotation.Rmd
 - m3-05-neighborhoods.Rmd
 - m3-06-colocalization.Rmd
-# Module 4: Spatial statistics & multi-sample analysis
-- m4-01-spatial-autocorrelation.Rmd
-- m4-02-point-patterns.Rmd
-- m4-03-differential-spatial-patterns.Rmd
-- m4-04-differential-colocalization.Rmd
 # Wrap-up
 - 99-wrap-up.md
 

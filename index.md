@@ -8,7 +8,7 @@ analyze spatial transcriptomics data in R with Bioconductor, following the
 open book [*Orchestrating Spatial Transcriptomics Analysis with
 Bioconductor*][osta] (OSTA, v1.2.2, Bioconductor 3.23).
 
-The day is organized into four modules with a concept map visualize below. Each module is a short lecture
+The day is organized into three modules, shown in the concept map below. Each module is a short lecture
 followed by several hands-on episodes that you work through **in pairs**.
 
 | Module | Topic | Platforms and data |
@@ -16,16 +16,14 @@ followed by several hands-on episodes that you work through **in pairs**.
 | **1. Foundations** | Spatial omics landscape, experimental design, the `SpatialExperiment` class, importing data | Visium DLPFC, Xenium breast |
 | **2. Sequencing-based platforms** | Quality control, normalization, spatial domains, spatially variable genes, deconvolution, Visium HD (demo) | Visium DLPFC, Visium breast, Visium HD colon |
 | **3. Imaging-based platforms** | Segmentation, cell-level QC, clustering and annotation, neighborhoods, colocalization | Xenium breast |
-| **4. Spatial statistics & multi-sample analysis** | Spatial autocorrelation, point patterns, differential spatial patterns, differential colocalization | Xenium breast, Stereo-seq axolotl, IMC pancreas |
 
 
 
 ## Workshop concept map
 
-This map connects the workshop's two platform workflows with the spatial
-statistics used to interpret them. The colored branches distinguish the
-sequencing-based and imaging-based analyses; both depend on sound study
-design and sample-level replication.
+This map connects the workshop's two platform workflows. The colored
+branches distinguish the sequencing-based and imaging-based analyses; both
+depend on sound study design and sample-level replication.
 
 ```mermaid
 flowchart TB
@@ -59,40 +57,19 @@ flowchart TB
     P --> V1
     P --> I1
 
-    subgraph STAT["Spatial statistics and comparisons"]
-      direction TB
-      T1["Spatial autocorrelation<br/>Moran's I · join counts"]
-      T2["Point patterns<br/>Intensity · Ripley's K · nearest-neighbor G"]
-      T3["Differential spatial patterns<br/>Compare gene patterns across conditions<br/>using sample × domain summaries"]
-      T4["Differential colocalization<br/>Compare cell-type associations across conditions<br/>while accounting for patients and images"]
-      T1 --> T3
-      T2 --> T4
-    end
-
-    V4 --> T1
-    V5 --> T1
-    V4 --> T3
-    I4 --> T2
-    I5 --> T1
-    I6 --> T2
-
     G["Guiding principles<br/>Inspect tissue and plot results in space<br/>Check segmentation, references and neighborhood scale<br/>Use independent samples or patients for condition-level inference"]
-    T3 --> G
-    T4 --> G
-    V6 --> G
+    V5 --> G
     I6 --> G
 
     classDef foundation fill:#e8e4fa,stroke:#6552a3,color:#201a38,stroke-width:2px
     classDef decision fill:#fff0c7,stroke:#a77513,color:#392900,stroke-width:2px
     classDef seq fill:#dceefa,stroke:#337da8,color:#102c3d
     classDef imaging fill:#e0f3e7,stroke:#39835a,color:#153523
-    classDef stats fill:#fbe8d8,stroke:#b77737,color:#3b240f
     classDef principle fill:#f9dfe3,stroke:#a94959,color:#3b1720,stroke-width:2px
     class D,S foundation
     class P decision
-    class V1,V2,V3,V4,V5,V6 seq
+    class V1,V2,V3,V4,V5 seq
     class I1,I2,I3,I4,I5,I6 imaging
-    class T1,T2,T3,T4 stats
     class G principle
 ```
 
@@ -104,9 +81,7 @@ By the end of the workshop, you will be able to:
 - Store, explore and plot spatial data with `SpatialExperiment`.
 - Perform spatially-aware quality control on spots and cells.
 - Identify spatial domains, spatially variable genes and cell-type mixtures.
-- Quantify cell neighborhoods, spatial autocorrelation and point-pattern
-  structure.
-- Compare spatial patterns across samples and conditions.
+- Quantify cell neighborhoods and colocalization of cell types.
 
 :::::::::::::::::::::::::::::::::::::::::: prereq
 

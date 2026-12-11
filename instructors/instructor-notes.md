@@ -4,11 +4,10 @@ title: 'Instructor Notes'
 
 ## At a glance
 
-- **Format:** one day, 4 modules, 22 short episodes plus a welcome and a
+- **Format:** one day, 3 modules, 16 short episodes plus a welcome and a
   wrap-up. Each module starts with a short lecture, then pairs work through
-  the episodes' code and challenges. **In person we teach Modules 1–3 and
-  skip 2.6 (Visium HD demo) and Module 4.** They stay on the site for
-  self-study.
+  the episodes' code and challenges. **In person we skip 2.6 (Visium HD demo)**,
+  which stays on the site for self-study.
 - **People:** 1 instructor, 1 TA, about 20 learners in about 10 pairs.
 - **Compute:** CHPC Open OnDemand RStudio, all learners on one shared
   environment (R 4.6, Bioconductor 3.24), and a node reservation for the day.
@@ -51,7 +50,7 @@ Learners can arrive from 8:45 to sit with their pair and start a session, so
 that 9:00 starts on time.
 
 The Workbench schedule on the lesson home page adds up each episode's
-`teaching` and `exercises` minutes. It still includes 2.6 and Module 4 and
+`teaching` and `exercises` minutes. It still includes 2.6 and
 does not include the hands-on time added above, so use this table, not the
 home page, on the day.
 
@@ -93,9 +92,7 @@ home page, on the day.
 | 2.5 | `m2_breast_vis.rds`, `m2_breast_ref.rds`, `m2_breast_rctd_weights.rds` | RCTD is never run live |
 | 2.6 | `m2_vhd16_roi.rds` | self-study (skipped in person) |
 | 3.3 | `m3_xenium_qc.rds` | `m3_xenium_cl.rds` (skips Leiden) |
-| 3.4–3.6, 4.1, 4.2 | `m3_xenium_cl.rds` | — |
-| 4.3 | `m4_wei22.rds` | — |
-| 4.4 | `m4_damond.rds` | — |
+| 3.4–3.6 | `m3_xenium_cl.rds` | — |
 
 **Steps to time in the dry run (Tue 12/8).** Record the wall time of each on
 a learner-sized session:
@@ -105,10 +102,6 @@ a learner-sized session:
 - `clusterGraph.se()` on Xenium (3.3)
 - `buildSpatialGraph()` / `aggregateNeighbors()` (3.5)
 - `findNearCells()` / `scanHoods()` (3.6)
-- `toSpatialFeatureExperiment()` and `runUnivariate()` (4.1)
-- `calcCrossMetricPerFov()` (4.2)
-- `dsp_test()` / `individual_dsp()` (4.3)
-- `spicy()` (4.4)
 
 Any step over about 3 minutes becomes "load the checkpoint" or an instructor
 demo.

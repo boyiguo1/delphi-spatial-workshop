@@ -27,8 +27,6 @@ exercises: 25
 | Normalize, reduce | log-normalize, HVGs / SVGs, PCA | log-normalize, PCA on all panel genes | 2.3, 3.3 |
 | Cluster | spatial domains (`BayesSpace`, `Banksy`), markers, `DESpace` | cell types (Leiden, `Banksy`) | 2.4, 3.3 |
 | Interpret | deconvolution | annotation, neighborhoods, colocalization | 2.5, 3.4–3.6 |
-| Spatial statistics | Moran's *I*, join counts | point patterns (*K*, *G*) | 4.1–4.2 |
-| Across samples | differential spatial patterns | differential colocalization | 4.3–4.4 |
 
 ## Topics we did not cover (all in OSTA)
 
