@@ -554,12 +554,24 @@ xen <- quickRnaQc.se(xen, subsets = list())
 summary(xen$total_counts)
 summary(xen$cell_area)
 
+map_qc <- function(spe, var) {
+    lim <- quantile(spe[[var]], c(0.01, 0.99))
+    plotCoords(spe, annotate = var, point_size = 0, y_reverse = FALSE) +
+        scale_color_gradientn(colors = pals::jet(), trans = "log10",
+            limits = lim, oob = scales::squish) +
+        ggtitle(var)
+}
+map_qc(xen, "cell_area") | map_qc(xen, "total_counts")
+
 df <- data.frame(colData(xen))
 ggplot(df, aes(cell_area, total_counts)) +
     geom_point(shape = 16, size = 0, alpha = 0.1) +
     geom_smooth(method = "lm", col = "blue") +
     scale_x_log10() + scale_y_log10() +
     theme_minimal() + theme(aspect.ratio = 1)
+
+table(control_probe = pmin(xen$control_probe_counts, 3))
+table(control_codeword = pmin(xen$control_codeword_counts, 3))
 
 nc <- xen$total_counts / xen$cell_area
 ol <- isOutlier(nc, log = TRUE, type = "lower", nmads = 3)

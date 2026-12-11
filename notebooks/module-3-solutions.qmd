@@ -177,6 +177,34 @@ range of `cell_area`. Cells vary several-fold in size, partly through
 biology (a large tumor cell versus a small lymphocyte) and partly through
 segmentation.
 
+### Cell area and counts in space
+
+Before setting any threshold, map the two metrics onto the tissue. Both are
+skewed, so we color on the log scale and clip the colors at the 1st and 99th
+percentiles, so that a few extreme cells do not wash out the rest of the map.
+
+```{r}
+map_qc <- function(spe, var) {
+    lim <- quantile(spe[[var]], c(0.01, 0.99))
+    plotCoords(spe, annotate = var, point_size = 0, y_reverse = FALSE) +
+        scale_color_gradientn(colors = pals::jet(), trans = "log10",
+            limits = lim, oob = scales::squish) +
+        ggtitle(var)
+}
+map_qc(xen, "cell_area") | map_qc(xen, "total_counts")
+```
+
+The `cell_area` map follows the tissue structure. Cells in the densely packed
+tumor nests are small, while the scattered cells in the stroma between them
+are large, partly because segmentation lets a cell with few neighbors expand
+further. `total_counts` is high in most of the tissue, but there is a band of
+low counts along the bottom edge. The gray cells there have no counts at all
+(`log10(0)` has no color). A strip like this along a tissue edge is more
+likely a technical artifact than biology, so keep it in mind when we flag
+cells below.
+
+### Cell size and counts
+
 Bigger cells contain more molecules, so raw counts mix cell size with
 quality:
 
@@ -196,11 +224,46 @@ gives a **transcript density**. That removes most of the size effect and
 leaves what we care about: whether a cell holds as much RNA as we would
 expect for its size.
 
+### Negative controls
+
+Visium QC used the share of mitochondrial reads to spot damaged cells. A
+targeted Xenium panel usually has no mitochondrial genes, so it needs a
+different way to measure signal that should not be there. Every Xenium panel
+includes two kinds of **negative controls**, and Xenium Onboard Analysis
+counts them for each cell:
+
+- **Negative-control probes** (`control_probe_counts`) are probes designed to
+  bind sequences that do not occur in the tissue. Any molecule they detect is
+  nonspecific binding.
+- **Control codewords** (`control_codeword_counts`) are barcodes in the
+  codebook that no probe uses. A molecule decoded as one of them is a
+  decoding error.
+
+These counts are kept out of the gene count matrix, so they do not affect
+`sum` or `detected`. In a good cell both should be zero or close to it. A
+cell with many control counts has a high background, so its gene counts are
+harder to trust. Look at how the counts are distributed:
+
+```{r}
+table(control_probe = pmin(xen$control_probe_counts, 3))
+table(control_codeword = pmin(xen$control_codeword_counts, 3))
+```
+
+`pmin(x, 3)` groups all values of 3 or more together. Most cells have no
+control counts at all. Among those that do, most have exactly one.
+
+How many control counts should a cell be allowed? We follow OSTA and flag
+any cell with even **one** control count. OSTA calls this "rather
+stringent": it removes far more cells than the density rule below, mostly
+cells with a single background molecule. On large panels, or in noisier
+tissue, some analysts allow 1 or 2 control counts per cell. Whatever you
+choose, decide it before you look at downstream results.
+
 ### Flag low-quality cells
 
 We flag cells whose **counts per µm²** are more than 3 MADs below the median,
-on the log scale. We also flag any cell with negative-control probe or
-codeword counts.
+on the log scale. We also flag any cell with a negative-control probe or
+control codeword count, as discussed above.
 
 This is the rule used in the OSTA chapter on
 [quality control][osta-imgqc]. The MAD (median absolute deviation) is a
@@ -208,9 +271,7 @@ robust measure of spread, so the threshold adapts to the dataset instead of
 being a fixed number ([Amezquita et al., 2020][osca]). We work on
 the log scale because densities are skewed. Cells with unusually *low*
 density are typically segmentation errors that cover empty space, or cells
-in poorly preserved tissue. The control rule is stricter: a negative-control
-probe targets no real gene, so any count on it is background. We flag cells
-with even one such count.
+in poorly preserved tissue.
 
 ```{r}
 nc <- xen$total_counts / xen$cell_area
@@ -251,9 +312,9 @@ c(low_density = sum(ol),
 Look for flagged cells at **tissue edges** and in sparse regions. There,
 segmentation produces large, molecule-poor cells. If whole tissue regions
 light up, the threshold may be too strict for that tissue. Compare the three
-counts. The control criteria flag a cell for a *single* background molecule,
-which is strict. On large panels, or noisier tissue, some analysts allow 1–2
-control counts per cell. Decide this before looking at downstream results.
+counts: the control-probe rule flags the most cells, many of them for a
+single background molecule. This is the strict choice discussed under
+**Negative controls**.
 
 ### Challenge 2: Filter (4 min)
 
@@ -280,7 +341,9 @@ See the [OSTA quality control chapter][osta-imgqc].
 ### Putting it together
 
 Low-quality Xenium cells are those with too little RNA for their size or with
-background counts on negative-control probes. Raw counts are not a good
+background counts on negative-control probes or control codewords. Maps of
+`cell_area` and `total_counts` show what varies with tissue structure and
+what looks like an artifact, such as low counts along a tissue edge. Raw counts are not a good
 measure on their own, because they mostly reflect cell size. Counts per µm²
 separate low quality from small cells. As with Visium, the flags are a
 proposal to check in space. Flagged cells along tissue edges or in sparse
